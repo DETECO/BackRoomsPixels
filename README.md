@@ -1,6 +1,14 @@
 # BackRoomsPixels
 
-Prototipo 0.1 de terror en primera persona. En el cruce del Nivel 0 hay tres pasillos y una caja cerrada. Escucha cómo responde la habitación.
+[Jugar en el navegador](https://deteco.github.io/BackRoomsPixels/)
+
+Prototipo 0.2 de terror en primera persona. En el cruce del Nivel 0 hay tres pasillos y una caja cerrada. Escucha cómo responde la habitación.
+
+## Mapa y controles táctiles
+
+Desliza la palanca y suelta para elegir un pasillo. Desliza hacia abajo para volver. Arrastra sobre la escena para mirar. Toca el minimapa para ampliar el plano y vuelve a tocar para cerrarlo.
+
+El mapa registra cada pasillo explorado. La primera escucha resta 15 puntos de cordura y abrir la caja resta 30. Entrar en un pasillo con la linterna apagada resta 20. Con la linterna encendida, el pasillo izquierdo resta 10. Por debajo del 50 % aparece una conexión falsa en ambas vistas.
 
 ## Jugar
 
@@ -11,12 +19,13 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | Arrastrar con el botón izquierdo | Mirar alrededor |
 | ← ↑ → | Recorrer el pasillo elegido |
 | ↓ o Esc | Volver al cruce |
+| Tab | Ampliar o cerrar el mapa |
 | F | Encender o apagar la linterna |
 | M | Activar o silenciar el sonido |
 | E | Acercarse a la caja desde el cruce |
 | 1 / 2 | Escuchar / abrir la caja |
 
-La caja permanece abierta durante la partida. Reinicia la escena con F8 y F5 para repetir la decisión. El cruce es fijo en esta versión. La generación procedural queda para una fase posterior.
+La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. El cruce es fijo en esta versión. La generación procedural queda para una fase posterior.
 
 ## Referencia visual
 
