@@ -4,6 +4,8 @@
 [ext_resource type="Shader" path="res://shaders/sala.gdshader" id="2"]
 [ext_resource type="Shader" path="res://shaders/pixel.gdshader" id="3"]
 
+[ext_resource type="AudioStream" path="res://audio/nivel_0.ogg" id="4"]
+
 [sub_resource type="ShaderMaterial" id="Pixel"]
 shader = ExtResource("3")
 
@@ -180,3 +182,8 @@ position = Vector3(0, 2.6, -16)
 light_color = Color(1, 0.71, 0.32, 1)
 light_energy = 3.5
 omni_range = 6.0
+
+[node name="AmbienteSonoro" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("4")
+volume_db = -13.0
+autoplay = true
