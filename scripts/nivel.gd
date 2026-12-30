@@ -4,7 +4,9 @@ const PLAN := preload("res://scripts/plano.gd")
 const Place = PLAN.Place
 const STEP_SOUND := preload("res://scripts/pasos.gd")
 const LOOK_SPEED := Vector2(2.15,1.45)
-const WALK_SPEED := 3.0
+const TRAJECTORY := preload("res://scripts/trayecto.gd")
+const SPEEDS := [3.0, 4.8, 1.55]
+const LOCAL_FLOOR := Rect2(-1.15,2.0,2.30,4.3)
 const CASE_ANGLE := Vector3(-.36,-.32,0)
 const CRATE_TARGET := AABB(Vector3(1.20,0,.10),Vector3(1.55,.79,1.02))
 const PHOTO_TARGET := AABB(PLAN.PHOTO-Vector3(.30,.21,.11),Vector3(.60,.42,.23))
@@ -53,9 +55,23 @@ var steps := STEP_SOUND.new()
 var hum := AudioStreamPlayer.new()
 var gallery_hum := AudioStreamPlayer3D.new()
 var elapsed := 0.0
-var walk_points := PackedVector3Array()
+var track := TRAJECTORY.new()
 var walked := 0.0
-var walk_length := 0.0
+var step_distance := 0.0
+var velocity := 0.0
+var direction := 1
+var travel_target := 0
+var travel_back := false
+var local_walk := false
+var stopped := false
+var gait := 0
+var manual_look := 0.0
+var walk_turn := 0.0
+var local_candidate := Vector3.ZERO
+var pulse_player := AudioStreamPlayer.new()
+var beat_phase := 0.0
+var pulse := 67.0
+var alarm := 0.0
 
 func _exit_tree() -> void:
 	hum.stop()
@@ -84,6 +100,8 @@ func _ready() -> void:
 	add_child(chart)
 	panel.chart = chart
 	panel.scene_action = scene_action
+	panel.scene_identity = action_identity
+	panel.scene_marks = scene_marks
 	add_child(panel)
 	panel.chosen.connect(handle_key)
 	panel.look_dragged.connect(look)
@@ -91,11 +109,14 @@ func _ready() -> void:
 	add_child(menu)
 	menu.play_requested.connect(resume)
 	menu.audition_requested.connect(steps.preview)
+	menu.room_requested.connect(steps.preview_room)
 	panel.safe_layout_changed.connect(menu.set_safe_bounds)
 	Ajustes.picture_changed.connect(apply_picture)
 	apply_picture(Ajustes.picture)
 	menu.set_safe_bounds(panel.safe_bounds)
 	chart.track(camera)
+	pulse_player.stream = heartbeat()
+	add_child(pulse_player)
 	open_menu()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
@@ -172,6 +193,7 @@ func sound(hz: int, loop: bool) -> AudioStreamWAV:
 	return clip
 
 func knock() -> void:
+	alarm = .9
 	var player := AudioStreamPlayer.new()
 	add_child(player)
 	player.stream = sound(103, false)
@@ -193,6 +215,7 @@ func pulse_light() -> void:
 	listening = false
 
 func open_menu() -> void:
+	pulse_player.stop()
 	panel.hide()
 	chart.hide()
 	menu.show_home(has_started)
@@ -200,7 +223,10 @@ func open_menu() -> void:
 func resume() -> void:
 	has_started = true
 	menu.resume_game()
-	refresh()
+	if moving:
+		panel.show()
+	else:
+		refresh()
 	chart.show()
 
 func choices_here() -> Dictionary:
@@ -213,32 +239,90 @@ func choices_here() -> Dictionary:
 func apply_picture(style: int) -> void:
 	$Acabado.material.set_shader_parameter("style",style)
 
+func screen_position(at: Vector3) -> Vector2:
+	var point := camera.unproject_position(at)
+	if Ajustes.picture != Ajustes.Picture.CLEAN:
+		var height := get_viewport().get_visible_rect().size.y
+		point.y = (point.y-height*.5)/.74 + height*.41
+	return point
+
+func walk_mark(code: Key, target: int) -> Vector3:
+	if place == Place.CROSSING:
+		match code:
+			KEY_LEFT: return Vector3(-5.6,1.12,-.25)
+			KEY_UP: return Vector3(0,1.12,-.25)
+			KEY_RIGHT: return Vector3(5.6,1.12,-.25)
+	var route := PLAN.path_between(place,target)
+	var tangent := (route[1]-route[0]).normalized()
+	return camera.position + Vector3(tangent.x,0,tangent.z)*2.15 + Vector3.DOWN*.25
+
+func scene_marks() -> Dictionary:
+	var marks := {}
+	if moving or not Ajustes.double_press:
+		return marks
+	for code in choices_here():
+		marks[code] = walk_mark(code,choices_here()[code])
+	if not history.is_empty():
+		marks[KEY_DOWN] = walk_mark(KEY_DOWN,history.back())
+		if place == Place.CASE:
+			marks[KEY_DOWN] += Vector3(-.7,0,0)
+	if place == Place.CASE and not opened:
+		marks[KEY_1] = Vector3(1.67,.87,.70)
+	if place == Place.ARCHIVE and not photo_taken:
+		marks[KEY_G] = PLAN.PHOTO + Vector3(.32,.17,0)
+	for code in marks.keys():
+		if camera.is_position_behind(marks[code]):
+			marks.erase(code)
+		else:
+			var screen := screen_position(marks[code])
+			if panel.safe_bounds.grow(-25).has_point(screen) and screen.y > panel.safe_bounds.position.y+110 and screen.y < panel.decisions_area().position.y-24:
+				marks[code] = screen
+			else:
+				marks.erase(code)
+	return marks
+
 func scene_action(point: Vector2) -> Key:
-	# Both VHS profiles crop the 3D view vertically before the HUD is drawn.
+	var marks := scene_marks()
+	var selected := KEY_NONE
+	var nearest := 25.0
+	for code in marks:
+		var distance: float = point.distance_to(marks[code])
+		if distance < nearest:
+			nearest = distance
+			selected = code
+	if selected != KEY_NONE:
+		return selected
+	if moving and not local_walk:
+		return KEY_NONE
 	if Ajustes.picture != Ajustes.Picture.CLEAN:
 		var height := get_viewport().get_visible_rect().size.y
 		point.y = height*.5 + (point.y-height*.41)*.74
 	var origin := camera.project_ray_origin(point)
-	var direction := camera.project_ray_normal(point)
-	if place == Place.ARCHIVE and not photo_taken and PHOTO_TARGET.intersects_ray(origin,direction) != null:
+	var ray := camera.project_ray_normal(point)
+	if place == Place.ARCHIVE and not photo_taken and PHOTO_TARGET.intersects_ray(origin,ray) != null:
 		return KEY_G
-	if (place == Place.CROSSING or place == Place.CASE) and CRATE_TARGET.intersects_ray(origin,direction) != null:
-		if place == Place.CROSSING:
-			return KEY_E
-		if not opened:
-			return KEY_2
-	if place != Place.CROSSING or direction.z >= -.01:
-		return KEY_NONE
-	var doorway := origin + direction * ((-.12-origin.z)/direction.z)
-	if doorway.y < .2 or doorway.y > 2.85:
-		return KEY_NONE
-	if absf(doorway.x) < 1.7:
-		return KEY_UP
-	if doorway.x > -7.6 and doorway.x < -4.4:
-		return KEY_LEFT
-	if doorway.x > 4.4 and doorway.x < 7.6:
-		return KEY_RIGHT
+	if (place == Place.CROSSING or place == Place.CASE) and CRATE_TARGET.intersects_ray(origin,ray) != null:
+		return KEY_E if place == Place.CROSSING else (KEY_NONE if opened else KEY_2)
+	if place == Place.CROSSING:
+		if ray.y < -.01:
+			var floor_hit := origin + ray * (-origin.y/ray.y)
+			var point_on_floor := Vector2(floor_hit.x,floor_hit.z).snapped(Vector2(.4,.4))
+			if LOCAL_FLOOR.has_point(point_on_floor) and camera.position.distance_to(Vector3(point_on_floor.x,1.5,point_on_floor.y)) > .50:
+				local_candidate = Vector3(point_on_floor.x,1.5,point_on_floor.y)
+				return KEY_Z
+		if not moving and ray.z < -.01:
+			var doorway := origin + ray * ((-.12-origin.z)/ray.z)
+			if doorway.y >= .2 and doorway.y <= 2.85:
+				if absf(doorway.x) < 1.7:
+					return KEY_UP
+				if doorway.x > -7.6 and doorway.x < -4.4:
+					return KEY_LEFT
+				if doorway.x > 4.4 and doorway.x < 7.6:
+					return KEY_RIGHT
 	return KEY_NONE
+
+func action_identity(code: Key) -> Variant:
+	return local_candidate if code == KEY_Z else code
 
 func refresh() -> void:
 	if place == Place.CASE:
@@ -260,64 +344,83 @@ func refresh() -> void:
 	var clue: String = CLUES[place]
 	if place == Place.ARCHIVE and photo_taken:
 		clue = "La foto muestra una puerta del cruce, vista desde este lado."
+	if place in [Place.CENTER,Place.WET,Place.FAR,Place.INVERTED,Place.ARCHIVE] and not (place == Place.ARCHIVE and photo_taken):
+		clue = ""
 	panel.configure(clue,choices,place != Place.CROSSING,labels)
 
 func travel(target: int, returning := false) -> void:
 	var route := PLAN.path_between(place,target)
-	if route.size() < 2:
-		return
-	if returning:
-		history.pop_back()
-	else:
-		history.append(place)
-	moving = true
-	panel.hide()
-	chart.hide()
-	walk_points = route
-	walk_points[0] = camera.position
-	walk_length = 0
+	if camera.position.distance_to(route[0]) > .04:
+		route.insert(0,camera.position)
+	travel_target = target
+	travel_back = returning
+	begin_route(route,false)
+
+func begin_route(route: PackedVector3Array, local: bool) -> void:
+	track.setup(route)
+	local_walk = local
 	walked = 0
-	for i in range(1,walk_points.size()):
-		walk_length += walk_points[i-1].distance_to(walk_points[i])
+	step_distance = 0
+	velocity = 0
+	direction = 1
+	stopped = false
+	moving = true
+	walk_turn = .50 if not Ajustes.reduced_motion and absf(angle_difference(camera.rotation.y,track.yaw(0,1))) > 1.35 else .18
 	steps.begin_walk()
-	var angle := Vector3.ZERO
-	if target == Place.CASE:
-		angle = CASE_ANGLE
-	elif target == Place.GALLERY:
-		angle.y = -PI/2
-	elif target == Place.INVERTED:
-		angle = Vector3(.23,1.46,0)
-	var path := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	path.tween_property(camera,"rotation",angle,.24)
-	path.tween_method(walk_to,0.0,walk_length,walk_length/WALK_SPEED).set_trans(Tween.TRANS_LINEAR)
-	await path.finished
-	if not returning and target != Place.CASE:
-		chart.discover(target)
-		if not torch.visible:
-			chart.lose_sanity(20)
-		elif target == Place.LEFT:
-			chart.lose_sanity(10)
-	chart.track(camera)
-	chart.show()
-	place = target
+	panel.set_travel(true)
+
+func advance_route(delta: float) -> void:
+	if stopped:
+		return
+	var remaining := track.length-walked if direction > 0 else walked
+	if not Ajustes.reduced_motion and manual_look <= 0:
+		var heading := track.yaw(walked,direction)
+		var pitch := 0.0
+		if direction > 0 and not local_walk:
+			var arrival := 1.0-smoothstep(.0,1.1,remaining)
+			if travel_target == Place.CASE:
+				heading = lerp_angle(heading,CASE_ANGLE.y,arrival)
+				pitch = CASE_ANGLE.x*arrival
+			elif travel_target == Place.INVERTED:
+				pitch = .23*arrival
+		camera.rotation.y = lerp_angle(camera.rotation.y,heading,1-exp(-7.0*delta))
+		camera.rotation.x = lerpf(camera.rotation.x,pitch,1-exp(-5.0*delta))
+	walk_turn = maxf(0,walk_turn-delta)
+	if walk_turn > 0:
+		return
+	velocity = move_toward(velocity,minf(SPEEDS[gait],sqrt(10.0*remaining)),6.0*delta)
+	var progress := minf(remaining,velocity*delta)
+	if remaining < .023:
+		progress = remaining
+	walked += direction*progress
+	camera.position = track.at(walked)
+	step_distance += progress
+	if progress > 0:
+		steps.advance(step_distance,camera,remaining,gait)
+	if remaining-progress <= .0001:
+		end_route()
+
+func end_route() -> void:
+	if direction > 0 and not local_walk:
+		if travel_back:
+			history.pop_back()
+		else:
+			history.append(place)
+			if travel_target != Place.CASE:
+				chart.discover(travel_target)
+				if not torch.visible:
+					chart.lose_sanity(20)
+				elif travel_target == Place.LEFT:
+					chart.lose_sanity(10)
+		place = travel_target
 	moving = false
+	velocity = 0
+	stopped = false
+	panel.set_travel(false)
 	refresh()
 
-func walk_to(distance: float) -> void:
-	walked = distance
-	var remaining := distance
-	for i in range(1,walk_points.size()):
-		var start := walk_points[i-1]
-		var finish := walk_points[i]
-		var segment := start.distance_to(finish)
-		if remaining <= segment or i == walk_points.size()-1:
-			camera.position = start.move_toward(finish,remaining)
-			break
-		remaining -= segment
-	steps.advance(distance,camera,walk_length-distance)
-
 func _unhandled_input(event: InputEvent) -> void:
-	if moving or not (event is InputEventKey and event.pressed and not event.echo):
+	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if menu.visible:
 		if event.keycode == KEY_ESCAPE:
@@ -340,12 +443,13 @@ func toggle_map() -> void:
 	panel.close_wheel()
 
 func look(change: Vector2) -> void:
+	manual_look = 1.7
 	var pitch := clampf(camera.rotation.x-change.y,-1.2,1.2)
 	var yaw := wrapf(camera.rotation.y-change.x,-PI,PI)
 	camera.rotation = Vector3(pitch,yaw,0)
 
 func handle_key(code: Key) -> void:
-	if moving or menu.visible:
+	if menu.visible:
 		return
 	if code == KEY_TAB:
 		toggle_map()
@@ -353,6 +457,22 @@ func handle_key(code: Key) -> void:
 	if chart.expanded:
 		return
 	match code:
+		KEY_SPACE:
+			if moving:
+				stopped = not stopped
+				velocity = 0
+				panel.stopped = stopped
+				panel.queue_redraw()
+			return
+		KEY_R:
+			gait = (gait+1)%SPEEDS.size()
+			panel.gait = gait
+			panel.queue_redraw()
+			return
+		KEY_Z:
+			if place == Place.CROSSING and (not moving or local_walk):
+				begin_route(PackedVector3Array([camera.position,local_candidate]),true)
+			return
 		KEY_P:
 			open_menu()
 			return
@@ -364,11 +484,20 @@ func handle_key(code: Key) -> void:
 			AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0))
 			return
 		KEY_DOWN, KEY_ESCAPE:
-			if not history.is_empty():
+			if moving:
+				direction = -direction
+				velocity = 0
+				stopped = false
+				panel.stopped = false
+				walk_turn = .53 if not Ajustes.reduced_motion else 0.0
+				panel.queue_redraw()
+			elif not history.is_empty():
 				travel(history.back(),true)
 			elif code == KEY_ESCAPE:
 				open_menu()
 			return
+	if moving:
+		return
 	var available := choices_here()
 	if available.has(code):
 		travel(available[code])
@@ -398,15 +527,48 @@ func handle_key(code: Key) -> void:
 			refresh()
 
 func _process(delta: float) -> void:
-	if not moving and not menu.visible and not chart.expanded and not panel.radial and panel.stick.dragging:
+	if not menu.visible and not chart.expanded and not panel.radial and panel.stick.dragging:
 		look(panel.stick.look_input()*LOOK_SPEED*delta)
+	if not menu.visible and not chart.expanded:
+		manual_look = maxf(0,manual_look-delta)
+		if moving:
+			advance_route(minf(delta,.10))
+		update_pulse(delta)
 	chart.track(camera)
 	elapsed += delta
 	var flicker := fmod(elapsed,8.0)
 	var dim := flicker > 7.76 and sin(elapsed*65.0) > 0.0
 	$Luz1.light_energy = .15 if dim else 1.7
 	$Panel1.visible = not dim
-	if moving:
-		camera.v_offset = sin(walked*TAU/STEP_SOUND.STRIDE)*.022
-	else:
-		camera.v_offset = sin(elapsed*1.7)*.008
+	var bob := sin(step_distance*TAU/STEP_SOUND.STRIDE)*.012*(velocity/4.8)
+	camera.v_offset = lerpf(camera.v_offset,0.0 if Ajustes.reduced_motion else bob,1-exp(-10.0*delta))
+	if Ajustes.double_press and not menu.visible:
+		panel.queue_redraw()
+
+func update_pulse(delta: float) -> void:
+	alarm = move_toward(alarm,0.0,delta*.09)
+	var effort := velocity/4.8
+	var target := 66.0 + effort*69.0 + (0.0 if torch.visible else 24.0) + alarm*25.0
+	pulse = lerpf(pulse,target,1-exp(-1.25*delta))
+	beat_phase += delta*pulse/60.0
+	if beat_phase >= 1:
+		beat_phase = fposmod(beat_phase,1.0)
+		if Ajustes.heartbeat_volume > 0:
+			pulse_player.volume_db = linear_to_db(Ajustes.heartbeat_volume)-23.0
+			pulse_player.play()
+	chart.set_pulse(pulse,beat_phase)
+
+func heartbeat() -> AudioStreamWAV:
+	var wave := AudioStreamWAV.new()
+	wave.format = AudioStreamWAV.FORMAT_16_BITS
+	wave.mix_rate = 16000
+	var data := PackedByteArray()
+	data.resize(6400)
+	for i in 3200:
+		var t := i/16000.0
+		var second := maxf(0,t-.105)
+		var beat := sin(TAU*59.0*t)*exp(-47.0*t)
+		beat += sin(TAU*48.0*second)*exp(-68.0*second)*.48
+		data.encode_s16(i*2,roundi(beat*16000))
+	wave.data = data
+	return wave

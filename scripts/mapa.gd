@@ -1,6 +1,6 @@
 extends Control
 
-const MINI_SIZE := Vector2(72,63)
+const MINI_SIZE := Vector2(80,96)
 const MARGIN := 14.0
 const FOOTER_HEIGHT := 48.0
 const CLOSE_WIDTH := 112.0
@@ -22,6 +22,8 @@ var heading := 0.0
 var opened := false
 var safe_bounds := Rect2()
 var left_handed := false
+var bpm := 66.0
+var pulse_phase := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -91,9 +93,8 @@ func discover(room: int) -> void:
 
 func draw_plan(frame: Rect2) -> void:
 	var visible_rooms: Dictionary = {}
-	for room: int in PLAN.ROOMS:
-		if room <= PLAN.Place.FAR or visited.has(room):
-			visible_rooms[room] = true
+	for room: int in visited:
+		visible_rooms[room] = true
 	for edge: Vector2i in PLAN.PATHS:
 		if visited.has(edge.x) and PLAN.ROOMS.has(edge.y):
 			visible_rooms[edge.y] = true
@@ -122,22 +123,49 @@ func draw_plan(frame: Rect2) -> void:
 			var width := font.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 			label(Vector2(rect.get_center().x-width/2,rect.get_center().y+font_size*.32),name,font_size,INK if reached else FADED)
 	var connector_known := visited.has(PLAN.Place.PILLARS) and visited.has(PLAN.Place.WET)
-	var passage := Rect2(PLAN.PASSAGE)
-	draw_rect(Rect2(origin+passage.position*scale_factor,passage.size*scale_factor),known if connector_known else unknown)
-	if distortion >= 0:
+	if connector_known:
+		var passage := Rect2(PLAN.PASSAGE)
+		draw_rect(Rect2(origin+passage.position*scale_factor,passage.size*scale_factor),known)
+	var phantom_room := PLAN.Place.LEFT if distortion == 0 else PLAN.Place.RIGHT
+	if distortion >= 0 and visible_rooms.has(PLAN.Place.CENTER) and visible_rooms.has(phantom_room):
 		var from := PLAN.STOPS[PLAN.Place.CENTER] as Vector3
-		var to := PLAN.STOPS[PLAN.Place.LEFT if distortion == 0 else PLAN.Place.RIGHT] as Vector3
+		var to := PLAN.STOPS[phantom_room] as Vector3
 		draw_dashed_line(origin+Vector2(from.x,from.z)*scale_factor,
 			origin+Vector2(to.x,to.z)*scale_factor,WARNING,1.5,4.0)
 	var crate := origin+Vector2(1.97,.6)*scale_factor
 	var crate_size := 5.0 if expanded else 3.0
 	draw_rect(Rect2(crate-Vector2.ONE*crate_size/2,Vector2.ONE*crate_size),GOLD,not opened)
 	var at := origin+player*scale_factor
+	var radius := 24.0 if expanded else 15.0
+	var cone := PackedVector2Array([at])
+	for i in range(9):
+		cone.append(at+view_direction(heading+lerpf(-.49,.49,i/8.0))*radius)
+	draw_colored_polygon(cone,Color(.96,.79,.45,.22))
 	var arrow := PackedVector2Array()
-	for vertex in [Vector2(0,-1),Vector2(.8,.85),Vector2(0,.55),Vector2(-.8,.85)]:
-		arrow.append(at+vertex.rotated(-heading)*(6.0 if expanded else 3.0))
-	draw_circle(at,7.5 if expanded else 4.0,PAPER)
+	for vertex in [Vector2(0,-1),Vector2(.70,.76),Vector2(0,.46),Vector2(-.70,.76)]:
+		arrow.append(at+vertex.rotated(-heading)*(8.5 if expanded else 6.3))
+	draw_circle(at,7.5 if expanded else 6.0,PAPER)
 	draw_colored_polygon(arrow,GOLD)
+
+static func view_direction(yaw: float) -> Vector2:
+	return Vector2.UP.rotated(-yaw)
+
+func set_pulse(value: float, phase: float) -> void:
+	bpm = value
+	pulse_phase = phase
+	queue_redraw()
+
+func draw_pulse() -> void:
+	var base := size.y-12
+	var trace := PackedVector2Array()
+	var activity := "Alto" if bpm >= 95 else "Calma"
+	for x in range(5,39):
+		var phase := fposmod((x-5)/33.0+(0.0 if Ajustes.reduced_motion else pulse_phase),1.0)
+		var peak := exp(-pow((phase-.56)*17.0,2.0))*7.0
+		var dip := exp(-pow((phase-.65)*20.0,2.0))*3.4
+		trace.append(Vector2(x,base-peak+dip))
+	draw_polyline(trace,GOLD if bpm < 95 else WARNING,1.2)
+	label(Vector2(42,base+3),activity,9,INK)
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),PAPER if expanded else Color("101915ed"))
@@ -165,8 +193,9 @@ func _draw() -> void:
 		footer_button(hand_bounds(),"Usar la derecha" if left_handed else "Usar la izquierda",false)
 		footer_button(close_bounds(),"Cerrar mapa",true)
 	else:
-		draw_plan(Rect2(4,3,size.x-8,size.y-19))
-		draw_rect(Rect2(0,size.y-14,size.x,14),PAPER)
-		label(Vector2(5,size.y-4),"Mapa +",9,INK)
-		label(Vector2(size.x-28,size.y-4),"%d%%" % sanity,9,accent)
+		draw_plan(Rect2(4,3,size.x-8,size.y-50))
+		draw_rect(Rect2(0,size.y-46,size.x,46),PAPER)
+		label(Vector2(5,size.y-30),"Mapa +",9,INK)
+		label(Vector2(size.x-28,size.y-30),"%d%%" % sanity,9,accent)
+		draw_pulse()
 		draw_rect(Rect2(Vector2.ZERO,size),FADED,false,1)

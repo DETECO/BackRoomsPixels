@@ -2,6 +2,7 @@ extends Control
 
 signal play_requested
 signal audition_requested(damp: bool)
+signal room_requested(large: bool)
 
 const PIXEL_FONT := preload("res://ui/VT323.ttf")
 const AMBER := Color("f2cc81")
@@ -12,8 +13,11 @@ var home := VBoxContainer.new()
 var settings := VBoxContainer.new()
 var picture_settings := VBoxContainer.new()
 var sound_settings := VBoxContainer.new()
+var sound_scroll := ScrollContainer.new()
 var picture_buttons: Array[Button] = []
 var confirmation := CheckButton.new()
+var reduced := CheckButton.new()
+var heartbeat_slider := HSlider.new()
 var enter := Button.new()
 var adjust := Button.new()
 var swap_hand := CheckButton.new()
@@ -60,6 +64,7 @@ func update_margins() -> void:
 	margins.add_theme_constant_override("margin_right",roundi(maxf(0,size.x-bounds.end.x))+24)
 	margins.add_theme_constant_override("margin_top",roundi(bounds.position.y)+20)
 	margins.add_theme_constant_override("margin_bottom",roundi(maxf(0,size.y-bounds.end.y))+26)
+	sound_scroll.custom_minimum_size.y = clampf(bounds.size.y-225,235,432)
 
 func build_home() -> void:
 	var title := Label.new()
@@ -94,10 +99,15 @@ func build_settings() -> void:
 		tabs.add_child(tab)
 	settings.add_child(tabs)
 	settings.add_child(picture_settings)
-	settings.add_child(sound_settings)
+	sound_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sound_scroll.custom_minimum_size.y = 345
+	sound_scroll.follow_focus = true
+	sound_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sound_scroll.add_child(sound_settings)
+	settings.add_child(sound_scroll)
 	build_picture_settings()
 	build_sound_settings()
-	sound_settings.hide()
+	sound_scroll.hide()
 	settings.add_child(button("Volver",back))
 
 func build_picture_settings() -> void:
@@ -118,6 +128,10 @@ func build_picture_settings() -> void:
 	swap_hand.custom_minimum_size.y = 44
 	swap_hand.toggled.connect(Ajustes.set_hand)
 	picture_settings.add_child(swap_hand)
+	reduced.text = "Movimiento reducido"
+	reduced.custom_minimum_size.y = 44
+	reduced.toggled.connect(Ajustes.set_reduced_motion)
+	picture_settings.add_child(reduced)
 
 func build_sound_settings() -> void:
 	sound_settings.add_theme_constant_override("separation",5)
@@ -147,10 +161,26 @@ func build_sound_settings() -> void:
 	row.add_child(button("Probar seca",func() -> void: audition_requested.emit(false)))
 	row.add_child(button("Probar húmeda",func() -> void: audition_requested.emit(true)))
 	sound_settings.add_child(row)
+	var rooms := HBoxContainer.new()
+	rooms.add_theme_constant_override("separation",8)
+	rooms.add_child(button("Oír pasillo",func() -> void: room_requested.emit(false)))
+	rooms.add_child(button("Oír sala",func() -> void: room_requested.emit(true)))
+	sound_settings.add_child(rooms)
 	enable_audio.text = "Sonido activado"
 	enable_audio.custom_minimum_size.y = 44
 	enable_audio.toggled.connect(func(active: bool) -> void: AudioServer.set_bus_mute(0,not active))
 	sound_settings.add_child(enable_audio)
+	var heartbeat_label := Label.new()
+	heartbeat_label.text = "Latidos"
+	sound_settings.add_child(heartbeat_label)
+	heartbeat_slider.max_value = 100
+	heartbeat_slider.step = 1
+	heartbeat_slider.custom_minimum_size.y = 44
+	heartbeat_slider.value_changed.connect(Ajustes.set_heartbeat)
+	heartbeat_slider.drag_ended.connect(func(changed: bool) -> void:
+		if changed:
+			Ajustes.save())
+	sound_settings.add_child(heartbeat_slider)
 
 func button(text: String, action: Callable) -> Button:
 	var control := Button.new()
@@ -178,12 +208,14 @@ func show_settings() -> void:
 	enable_audio.set_pressed_no_signal(not AudioServer.is_bus_mute(0))
 	swap_hand.set_pressed_no_signal(Ajustes.left_handed)
 	confirmation.set_pressed_no_signal(Ajustes.double_press)
+	reduced.set_pressed_no_signal(Ajustes.reduced_motion)
+	heartbeat_slider.set_value_no_signal(Ajustes.heartbeat_volume*100.0)
 	picture_buttons[Ajustes.picture].set_pressed_no_signal(true)
 	settings.show()
-	show_settings_section(sound_settings.visible)
+	show_settings_section(sound_scroll.visible)
 
 func show_settings_section(sound: bool) -> void:
-	sound_settings.visible = sound
+	sound_scroll.visible = sound
 	picture_settings.visible = not sound
 	texture.gradient.set_color(0,Color(.049,.040,.025,.67 if sound else .10))
 	texture.gradient.set_color(1,Color(.034,.027,.016,.99))

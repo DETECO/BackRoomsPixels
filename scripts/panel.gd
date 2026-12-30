@@ -26,11 +26,17 @@ const DOCK := [KEY_Q, KEY_TAB, KEY_E]
 const NAMES := {
 	KEY_LEFT:"Izquierda", KEY_UP:"Frente", KEY_RIGHT:"Derecha",
 	KEY_1:"Escuchar", KEY_2:"Abrir", KEY_DOWN:"Alejarse",
-	KEY_E:"Caja", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido", KEY_G:"Foto"
+	KEY_E:"Caja", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido", KEY_G:"Foto", KEY_Z:"Avanzar"
 }
 
 var chart: CHART
 var scene_action := Callable()
+var scene_identity := Callable()
+var scene_marks := Callable()
+var in_travel := false
+var stopped := false
+var gait := 0
+var pending_identity: Variant
 var at_crossing := false
 var options: Array = []
 var option_names := {}
@@ -142,6 +148,15 @@ func close_wheel() -> void:
 	reset_pointer()
 	sync_stick()
 
+func set_travel(active: bool) -> void:
+	in_travel = active
+	stopped = false
+	close_wheel()
+
+func movement_bounds(index: int) -> Rect2:
+	var edge := safe_bounds.position.x+MARGIN if left_handed else safe_bounds.end.x-MARGIN-70
+	return Rect2(edge+(1 if left_handed else -1)*index*75,dock_bottom()-212,70,44)
+
 func clear_confirmation() -> void:
 	pending = KEY_NONE
 	confirmation_timer.stop()
@@ -193,8 +208,15 @@ func button_at(point: Vector2) -> Key:
 	if not chart.expanded:
 		if menu_bounds().has_point(point):
 			return KEY_P
+		if movement_bounds(0).has_point(point):
+			return KEY_R
+		if in_travel:
+			if movement_bounds(1).has_point(point):
+				return KEY_SPACE
+			if movement_bounds(2).has_point(point):
+				return KEY_DOWN
 		for code in DOCK:
-			if (code != KEY_E or at_crossing) and bottom_bounds(code).has_point(point):
+			if (code != KEY_E or (at_crossing and not in_travel)) and bottom_bounds(code).has_point(point):
 				return code
 	return chart.action_at(point)
 
@@ -251,7 +273,7 @@ func start_pointer(id: int, point: Vector2) -> void:
 		gesture = Gesture.STICK
 		clear_confirmation()
 		stick.aim(point)
-	elif decisions_area().has_point(point):
+	elif not in_travel and decisions_area().has_point(point):
 		gesture = Gesture.DECISION
 		pressed = decision_at(point)
 		focus = pressed
@@ -331,8 +353,10 @@ func finish_pointer(point: Vector2) -> void:
 		activate(code,mouse)
 
 func activate(code: Key, mouse: bool) -> void:
-	if Ajustes.double_press and code != KEY_NONE and (options.has(code) or code == KEY_E):
-		if pending != code or pending_mouse != mouse or confirmation_timer.is_stopped():
+	if Ajustes.double_press and code != KEY_NONE and ((not in_travel and options.has(code)) or code in [KEY_E,KEY_Z]):
+		var identity: Variant = scene_identity.call(code) if scene_identity.is_valid() else code
+		if pending != code or pending_identity != identity or pending_mouse != mouse or confirmation_timer.is_stopped():
+			pending_identity = identity
 			pending = code
 			pending_mouse = mouse
 			confirmation_timer.start(DOUBLE_WINDOW)
@@ -464,16 +488,29 @@ func _draw() -> void:
 		return
 	draw_style_box(active_button if focus == KEY_P else idle_button,menu_bounds())
 	caption(menu_bounds().get_center(),"Menú",18,DARK if focus == KEY_P else IVORY)
+	var marks: Dictionary = scene_marks.call() if scene_marks.is_valid() else {}
+	for code in marks:
+		var at: Vector2 = marks[code]
+		if safe_bounds.grow(-25).has_point(at) and at.y > safe_bounds.position.y+110 and at.y < decisions_area().position.y-24:
+			draw_circle(at,11,Color("14110dd4"))
+			draw_arc(at,10,0,TAU,24,AMBER if pending == code else IVORY,2.0)
+			caption(at+Vector2(0,-19),option_names.get(code,NAMES[code]),17,IVORY)
+	var motion_labels := [["Caminar","Correr","Sigilo"][gait],"Seguir" if stopped else "Parar","Regresar"]
+	for index in (3 if in_travel else 1):
+		var box := movement_bounds(index)
+		draw_style_box(idle_button,box)
+		caption(box.get_center(),motion_labels[index],17,IVORY)
 	var area := decisions_area()
-	var message := prompt
+	var message := "" if in_travel else prompt
 	if pending != KEY_NONE:
 		message = "Repite para confirmar  /  " + str(option_names.get(pending,NAMES.get(pending,"")))
 	var baseline := area.position.y - 9
 	if FONT.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x > area.size.x:
 		baseline -= 19
 	draw_multiline_string(FONT,Vector2(area.position.x,baseline),message,HORIZONTAL_ALIGNMENT_LEFT,area.size.x,20,2,IVORY)
-	for i in options.size():
-		draw_button(options[i],button_bounds(i))
+	if not in_travel:
+		for i in options.size():
+			draw_button(options[i],button_bounds(i))
 	for code in DOCK:
-		if code != KEY_E or at_crossing:
+		if code != KEY_E or (at_crossing and not in_travel):
 			draw_button(code,bottom_bounds(code))

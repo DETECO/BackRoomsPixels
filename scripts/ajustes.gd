@@ -12,6 +12,8 @@ const AUDIO_DEFAULTS := [1.0,1.0,.76]
 var left_handed := false
 var picture: int = Picture.MODERN
 var double_press := true
+var reduced_motion := false
+var heartbeat_volume := .55
 var volumes: Array[float] = [1.0,1.0,.76]
 var config := ConfigFile.new()
 
@@ -19,6 +21,8 @@ func _ready() -> void:
 	config.load(FILE)
 	left_handed = config.get_value("controles","mano_izquierda",false) == true
 	double_press = config.get_value("controles","doble_pulsacion",true) == true
+	reduced_motion = config.get_value("video","movimiento_reducido",false) == true
+	heartbeat_volume = clampf(float(config.get_value("audio","latidos",.55)),0,1)
 	picture = clampi(int(config.get_value("video","estilo",Picture.MODERN)),Picture.VINTAGE,Picture.CLEAN)
 	for index in AUDIO_BUSES.size():
 		var gain := float(config.get_value("audio",str(AUDIO_BUSES[index]),AUDIO_DEFAULTS[index]))
@@ -46,7 +50,16 @@ func set_double_press(enabled: bool) -> void:
 	double_press = enabled
 	save()
 
+func set_reduced_motion(enabled: bool) -> void:
+	reduced_motion = enabled
+	save()
+
+func set_heartbeat(value: float) -> void:
+	heartbeat_volume = clampf(value/100,0,1)
+
 func save() -> void:
+	config.set_value("video","movimiento_reducido",reduced_motion)
+	config.set_value("audio","latidos",heartbeat_volume)
 	config.set_value("controles","mano_izquierda",left_handed)
 	config.set_value("controles","doble_pulsacion",double_press)
 	config.set_value("video","estilo",picture)

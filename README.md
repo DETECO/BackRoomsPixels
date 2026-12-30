@@ -10,6 +10,8 @@ Desde el menú puedes entrar al Nivel 0 o abrir **Ajustes**. Los controles de vo
 
 En **Ajustes → Imagen y control**, elige entre **VHS vintage**, **VHS moderno** y **Moderno nítido**. El estilo cambia en el momento y queda guardado.
 
+**Movimiento reducido** desactiva el giro automático y el balanceo. Con el ajuste normal, la cámara anticipa la trayectoria. Arrastrar o usar la cruceta toma el control de la mirada de inmediato. Al dejar de moverla, vuelve suavemente al rumbo de marcha.
+
 Las pisadas se sincronizan con la distancia recorrida durante cada desplazamiento. Cambian de textura al entrar en moqueta húmeda. La cruceta y los giros sobre el mismo sitio dejan oír el ambiente sin añadir pisadas.
 
 ## Mapa y controles táctiles
@@ -17,6 +19,8 @@ Las pisadas se sincronizan con la distancia recorrida durante cada desplazamient
 Juega en vertical. El primer toque o clic marca un camino, la caja o un objeto interactivo. Repite sobre el mismo objetivo para ejecutar la acción. Puedes desactivar la doble pulsación en **Imagen y control**. El menú, Equipo y Mapa se abren con un toque. Un deslizamiento sobre la fila resalta una opción y mantiene el gesto de confirmación elegido.
 
 Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. **Alejarse** vuelve a la zona anterior.
+
+Con doble toque, los indicadores sobre la escena permiten elegir rutas y el regreso. En el cruce se puede apuntar al suelo del área central para hacer un desplazamiento corto. **Caminar**, **Correr** y **Sigilo** cambian la velocidad y la intensidad de las pisadas. **Parar** detiene el tramo y **Regresar** invierte el recorrido en curso. El minimapa sigue visible y muestra la mirada real. El cardiograma indica actividad temporal y el mapa ampliado conserva la cifra de cordura.
 
 Toca **Mapa** junto a Equipo o en el minimapa. Usa **Cerrar mapa** para volver. Desde el mapa puedes cambiar la mano dominante. El juego guarda la mano elegida y sitúa la cruceta, Equipo, Mapa y Caja en ese lado. Las direcciones de los caminos conservan su orden.
 
@@ -39,6 +43,8 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | E | Acercarse a la caja desde el cruce |
 | 1 / 2 | Escuchar / abrir la caja |
 | G | Recoger la fotografía en el archivo |
+| R | Alternar caminar, correr y sigilo |
+| Espacio | Detener o seguir durante un tramo |
 | P | Abrir el menú de pausa |
 
 La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. La distribución del nivel está diseñada a mano.
