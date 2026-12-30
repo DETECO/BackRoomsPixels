@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="$GODOT_SPLASH_COLOR">
+  <title>BackRoomsPixels</title>
+  $GODOT_HEAD_INCLUDE
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #f5e7bc;
+      background: $GODOT_SPLASH_COLOR;
+    }
+    body { margin: 0; overflow: hidden; }
+    #canvas { display: block; touch-action: none; }
+    #canvas:focus { outline: none; }
+    [hidden] { display: none !important; }
+    #arranque, noscript {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      box-sizing: border-box;
+      padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      background: $GODOT_SPLASH_COLOR;
+      overflow: auto;
+      text-align: center;
+    }
+    #arranque { transition: opacity 180ms ease; }
+    #arranque.listo { opacity: 0; pointer-events: none; }
+    .contenido { width: min(100%, 360px); }
+    .marca { display: block; width: min(100%, 300px); height: auto; margin: 0 auto; }
+    h1 { margin: 0 0 12px; font-size: 1.25rem; }
+    #fase { margin: 12px 0 8px; }
+    progress { width: 100%; height: 12px; accent-color: #edc36b; }
+    #mensaje { margin: 0 0 16px; }
+    details { margin-block: 16px; }
+    summary { display: inline list-item; cursor: pointer; }
+    #detalle { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
+    button {
+      min-height: 44px;
+      padding: 8px 20px;
+      border: 1px solid #edc36b;
+      border-radius: 4px;
+      color: #1c1408;
+      background: #edc36b;
+      font: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:focus-visible, summary:focus-visible { outline: 2px solid #fff0b7; outline-offset: 4px; }
+    @media (prefers-reduced-motion: reduce) { #arranque { transition: none; } }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="BackRoomsPixels">
+    Tu navegador no admite el lienzo HTML necesario para jugar.
+  </canvas>
+
+  <main id="arranque">
+    <div class="contenido">
+      <img class="marca" src="$GODOT_SPLASH" width="300" height="164" alt="BackRoomsPixels">
+      <div id="carga">
+        <p id="fase" role="status">Cargando el Nivel 0…</p>
+        <progress id="progreso" aria-label="Descarga del juego"></progress>
+      </div>
+      <section id="error" aria-labelledby="titulo-error" hidden>
+        <h1 id="titulo-error" role="alert" tabindex="-1">No se pudo iniciar el juego</h1>
+        <p id="mensaje"></p>
+        <button id="reintentar" type="button">Reintentar</button>
+        <details>
+          <summary>Detalles técnicos</summary>
+          <p id="detalle"></p>
+        </details>
+      </section>
+    </div>
+  </main>
+  <noscript>Activa JavaScript y recarga la página para jugar BackRoomsPixels.</noscript>
+
+  <script src="$GODOT_URL"></script>
+  <script>
+    const config = $GODOT_CONFIG;
+    const threadsEnabled = $GODOT_THREADS_ENABLED;
+    const overlay = document.getElementById('arranque');
+    const loading = document.getElementById('carga');
+    const phase = document.getElementById('fase');
+    const progress = document.getElementById('progreso');
+    const failure = document.getElementById('error');
+
+    document.getElementById('reintentar').addEventListener('click', () => window.location.reload());
+
+    function showError(message, detail) {
+      console.error(detail);
+      loading.hidden = true;
+      document.getElementById('mensaje').textContent = message;
+      document.getElementById('detalle').textContent = detail;
+      failure.hidden = false;
+      document.getElementById('titulo-error').focus();
+    }
+
+    function showProgress(current, total) {
+      if (total > 0) {
+        progress.max = total;
+        progress.value = current;
+        if (current >= total && !progress.hidden) {
+          progress.hidden = true;
+          phase.textContent = 'Iniciando el Nivel 0…';
+        }
+      } else {
+        progress.removeAttribute('value');
+      }
+    }
+
+    async function start() {
+      try {
+        if (typeof Engine === 'undefined') {
+          throw new Error('No se descargó el archivo de arranque del juego.');
+        }
+        const missing = Engine.getMissingFeatures({ threads: threadsEnabled });
+        if (missing.length > 0) {
+          showError('El juego requiere un navegador compatible con WebGL 2 y WebAssembly.', missing.join('\n'));
+          return;
+        }
+        const engine = new Engine(config);
+        await engine.startGame({ onProgress: showProgress });
+        overlay.classList.add('listo');
+        overlay.setAttribute('aria-hidden', 'true');
+        await Promise.all(overlay.getAnimations().map(animation => animation.finished.catch(() => {})));
+        overlay.remove();
+      } catch (error) {
+        showError('Comprueba tu conexión y vuelve a intentarlo.', error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>

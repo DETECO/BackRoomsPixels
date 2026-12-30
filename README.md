@@ -29,6 +29,19 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 
 La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. El cruce es fijo en esta versión. La generación procedural queda para una fase posterior.
 
+## Exportar para la web
+
+Con las plantillas de exportación de Godot 4.7.2 instaladas, genera el candidato local con el perfil **Web** desde la raíz del repositorio.
+
+```sh
+mkdir -p exports/web
+godot --headless --editor --import
+godot --headless --export-release Web exports/web/index.html
+python3 -m http.server 3000 --bind 127.0.0.1 --directory exports/web
+```
+
+Abre `http://127.0.0.1:3000/` en un navegador con WebGL 2. El perfil incluye la pantalla de arranque en español y usa la misma imagen que el arranque nativo.
+
 ## Referencia visual
 
 ![Concepto de una decisión en el Nivel 0](art/nivel_0.png)
