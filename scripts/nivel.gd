@@ -33,16 +33,13 @@ func _ready() -> void:
 	hum.stream = sound(60, true)
 	hum.volume_db = -31
 	hum.play()
+	add_child(chart)
+	panel.chart = chart
 	add_child(panel)
 	panel.chosen.connect(handle_key)
+	panel.look_dragged.connect(look)
 	refresh()
-	add_child(chart)
-	chart.gui_input.connect(_on_map_input)
 	chart.track(camera)
-
-func _on_map_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		panel.close_wheel()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
 	var part := MeshInstance3D.new()
@@ -183,18 +180,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_TAB or (chart.expanded and event.keycode in [KEY_ESCAPE, KEY_X]):
-			panel.close_wheel()
-			chart.toggle()
+			toggle_map()
 			return
 		if panel.radial:
 			panel.close_wheel()
 			return
 		if not chart.expanded:
 			handle_key(event.keycode)
-	if chart.expanded or panel.radial:
-		return
-	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		look(event.relative * 0.005)
+
+func toggle_map() -> void:
+	chart.toggle()
+	panel.close_wheel()
 
 func look(change: Vector2) -> void:
 	var pitch := clampf(camera.rotation.x - change.y, -1.2, 1.2)
@@ -202,11 +198,14 @@ func look(change: Vector2) -> void:
 	camera.rotation = Vector3(pitch, yaw, 0)
 
 func handle_key(code: Key) -> void:
-	if moving or chart.expanded:
+	if moving:
+		return
+	if code == KEY_TAB:
+		toggle_map()
+		return
+	if chart.expanded:
 		return
 	match code:
-		KEY_TAB:
-			chart.toggle()
 		KEY_F:
 			torch.visible = not torch.visible
 			panel.light_on = torch.visible

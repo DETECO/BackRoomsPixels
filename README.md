@@ -6,7 +6,9 @@ Prototipo 0.3 de terror en primera persona. En el cruce del Nivel 0 hay tres pas
 
 ## Mapa y controles táctiles
 
-Juega en vertical. Toca un camino o la caja en el panel inferior. Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. Toca **Alejarse** para volver al cruce. Toca el minimapa para ampliar el plano y vuelve a tocar para cerrarlo.
+Juega en vertical. Toca un camino o la caja en el panel inferior. También puedes deslizar sobre la fila de caminos para resaltar una opción y confirmarla con un toque aparte. Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. Toca **Alejarse** para volver al cruce.
+
+Toca **Mapa** junto a Equipo o en el minimapa. Usa **Cerrar mapa** para volver. Desde el mapa puedes cambiar la mano dominante. El juego guarda la mano elegida y sitúa la cruceta, Equipo, Mapa y Caja en ese lado. Las direcciones de los caminos conservan su orden.
 
 Toca **Equipo** y elige la linterna, el sonido o el mapa. También puedes mantener pulsado **Equipo**, deslizar y soltar en una sección de la rueda. El centro cancela la selección.
 
@@ -21,7 +23,7 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | Arrastrar con el botón izquierdo | Mirar alrededor |
 | ← ↑ → | Recorrer el pasillo elegido |
 | ↓ o Esc | Volver al cruce |
-| Tab | Ampliar o cerrar el mapa |
+| Tab | Ampliar o cerrar el mapa. X o Esc también lo cierran |
 | F | Encender o apagar la linterna |
 | M | Activar o silenciar el sonido |
 | E | Acercarse a la caja desde el cruce |

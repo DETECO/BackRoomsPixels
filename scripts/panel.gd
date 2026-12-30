@@ -1,36 +1,125 @@
 extends Control
 
 signal chosen(code: Key)
+signal look_dragged(change: Vector2)
+
+enum Gesture { NONE, SCENE, STICK, DECISION, BUTTON, WHEEL }
+
 const FONT := preload("res://ui/VT323.ttf")
+const CHART := preload("res://scripts/mapa.gd")
 const IVORY := Color("fff1cd")
 const AMBER := Color("ffc042")
 const DARK := Color("160f06")
-const WHEEL_RADIUS := 104.0
-const CANCEL_RADIUS := 23.0
+const WHEEL_RADIUS := 108.0
+const WHEEL_CANCEL_SIZE := Vector2(44,44)
+const MARGIN := 14.0
+const GAP := 6.0
+const DOCK_BUTTON := Vector2(58,48)
+const SWIPE_DISTANCE := 14.0
+const MOUSE_POINTER := -1
+const NO_POINTER := -2
+const PREFERENCES := "user://controles.cfg"
 const TOOLS := [KEY_F, KEY_M, KEY_TAB]
+const DOCK := [KEY_Q, KEY_TAB, KEY_E]
 const NAMES := {
 	KEY_LEFT:"Izquierda", KEY_UP:"Frente", KEY_RIGHT:"Derecha",
 	KEY_1:"Escuchar", KEY_2:"Abrir", KEY_DOWN:"Alejarse",
 	KEY_E:"Caja", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido"
 }
+
+var chart: CHART
 var at_crossing := false
 var options: Array = []
 var prompt := ""
 var radial := false
-var pressed := KEY_NONE
-var focus := KEY_NONE
+var left_handed := false
 var light_on := true
 var stick := preload("res://scripts/palanca.gd").new()
+var safe_bounds := Rect2()
+var focus := KEY_NONE
+var pressed := KEY_NONE
+var pointer := NO_POINTER
+var gesture := Gesture.NONE
+var origin := Vector2.ZERO
+var previous_point := Vector2.ZERO
+var moved := false
+var decision_swipe := false
+var idle_button := make_button(Color("1e1a11de"),Color("b19a67ad"))
+var active_button := make_button(Color("edc36b"),Color("ffe3a8"))
+var web_canvas: JavaScriptObject
+var web_cancel_callback: JavaScriptObject
+var web_canceled: Dictionary[int,bool] = {}
 
 func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(stick)
+	var settings := ConfigFile.new()
+	if settings.load(PREFERENCES) == OK:
+		left_handed = settings.get_value("controles","mano_izquierda",false) == true
+	get_window().focus_exited.connect(close_wheel)
+	get_window().focus_entered.connect(layout)
+	visibility_changed.connect(close_wheel)
 	resized.connect(layout)
+	if OS.has_feature("web"):
+		web_canvas = JavaScriptBridge.get_interface("document").getElementById("canvas")
+		if web_canvas:
+			web_cancel_callback = JavaScriptBridge.create_callback(record_web_cancellations)
+			web_canvas.addEventListener("touchcancel",web_cancel_callback,true)
 	layout()
 
+func _exit_tree() -> void:
+	if web_canvas:
+		web_canvas.removeEventListener("touchcancel",web_cancel_callback,true)
+
+func record_web_cancellations(arguments: Array) -> void:
+	# Godot Web converts DOM touchcancel to an ordinary release.
+	var touches: JavaScriptObject = arguments[0].changedTouches
+	for i in int(touches.length):
+		web_canceled[int(touches.item(i).identifier)] = true
+
 func layout() -> void:
-	stick.position = Vector2(12,size.y-104)
+	close_wheel()
+	safe_bounds = visible_safe_bounds()
+	var x := safe_bounds.position.x + MARGIN if left_handed else safe_bounds.end.x - MARGIN - stick.size.x
+	stick.position = Vector2(x,dock_bottom() - stick.size.y)
+	chart.layout_map(safe_bounds,left_handed)
 	queue_redraw()
+
+func visible_safe_bounds() -> Rect2:
+	var bounds := Rect2(Vector2.ZERO,size)
+	if OS.has_feature("web"):
+		var insets := str(JavaScriptBridge.eval("""
+			(() => {
+				const canvas = document.getElementById('canvas');
+				if (!canvas || !canvas.clientWidth || !canvas.clientHeight) return '';
+				const css = getComputedStyle(canvas);
+				const inset = side => parseFloat(css.getPropertyValue('--safe-' + side)) || 0;
+				return [inset('left') / canvas.clientWidth, inset('top') / canvas.clientHeight,
+					inset('right') / canvas.clientWidth, inset('bottom') / canvas.clientHeight].join(',');
+			})()
+		""")).split(",")
+		if insets.size() == 4:
+			var from := Vector2(insets[0].to_float(),insets[1].to_float()) * size
+			var to := size - Vector2(insets[2].to_float(),insets[3].to_float()) * size
+			return Rect2(from,to-from)
+	elif OS.has_feature("mobile"):
+		var window := get_window()
+		var frame := Rect2(Vector2(window.position),Vector2(window.size))
+		var area := Rect2(DisplayServer.get_display_safe_area()).intersection(frame)
+		if area.has_area():
+			var scale := size / frame.size
+			return Rect2((area.position-frame.position)*scale,area.size*scale)
+	return bounds
+
+func set_left_handed(value: bool) -> void:
+	left_handed = value
+	var settings := ConfigFile.new()
+	settings.set_value("controles","mano_izquierda",left_handed)
+	var error := settings.save(PREFERENCES)
+	if error != OK:
+		push_warning("No se pudo guardar la mano elegida: " + error_string(error))
+	layout()
 
 func configure(text: String, choices: Array, returning: bool) -> void:
 	prompt = text
@@ -41,74 +130,179 @@ func configure(text: String, choices: Array, returning: bool) -> void:
 
 func close_wheel() -> void:
 	radial = false
-	pressed = KEY_NONE
 	focus = KEY_NONE
-	stick.reset()
-	stick.show()
+	reset_pointer()
+	sync_stick()
+
+func sync_stick() -> void:
+	stick.visible = not radial and not chart.expanded
 	queue_redraw()
 
-func wheel_center() -> Vector2:
-	return Vector2(206,size.y-127)
+func reset_pointer() -> void:
+	pointer = NO_POINTER
+	gesture = Gesture.NONE
+	pressed = KEY_NONE
+	moved = false
+	decision_swipe = false
+	stick.reset()
+
+func dock_bottom() -> float:
+	return safe_bounds.end.y - MARGIN
+
+func decisions_area() -> Rect2:
+	return Rect2(safe_bounds.position.x + MARGIN,dock_bottom() - stick.size.y - 64,
+		safe_bounds.size.x - 2 * MARGIN,54)
 
 func button_bounds(i: int) -> Rect2:
-	var width := (340.0 / options.size()) - 7
-	return Rect2(13 + i*(width+7),size.y-181,width,65)
+	var area := decisions_area()
+	var width := (area.size.x - GAP * (options.size()-1)) / options.size()
+	return Rect2(area.position + Vector2(i * (width+GAP),0),Vector2(width,area.size.y))
 
 func bottom_bounds(code: Key) -> Rect2:
-	if code == KEY_E:
-		return Rect2(110,size.y-87,140,53)
-	return Rect2(263,size.y-92,82,64)
+	var distance := GAP + DOCK.find(code) * (DOCK_BUTTON.x + GAP)
+	var x := stick.position.x + stick.size.x + distance if left_handed else stick.position.x - distance - DOCK_BUTTON.x
+	return Rect2(Vector2(x,dock_bottom()-(stick.size.y+DOCK_BUTTON.y)/2),DOCK_BUTTON)
 
-func hit(point: Vector2) -> Key:
-	if radial:
-		var delta := point - wheel_center()
-		if delta.length() < CANCEL_RADIUS or delta.length() > WHEEL_RADIUS:
-			return KEY_NONE
-		return TOOLS[roundi(delta.angle_to(Vector2.UP)/(TAU/3.0)) % 3]
+func wheel_center() -> Vector2:
+	var edge := safe_bounds.position.x + MARGIN + WHEEL_RADIUS if left_handed else safe_bounds.end.x - MARGIN - WHEEL_RADIUS
+	return Vector2(edge,dock_bottom() - WHEEL_RADIUS - 6)
+
+func decision_at(point: Vector2) -> Key:
 	for i in options.size():
 		if button_bounds(i).has_point(point):
 			return options[i]
-	if at_crossing and bottom_bounds(KEY_E).has_point(point):
-		return KEY_E
-	if bottom_bounds(KEY_Q).has_point(point):
-		return KEY_Q
 	return KEY_NONE
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_MOUSE_EXIT:
-		focus = KEY_NONE
-		queue_redraw()
+func button_at(point: Vector2) -> Key:
+	if not chart.expanded:
+		for code in DOCK:
+			if (code != KEY_E or at_crossing) and bottom_bounds(code).has_point(point):
+				return code
+	return chart.action_at(point)
 
-func _has_point(point: Vector2) -> bool:
-	return radial or point.y >= size.y-188
+func wheel_choice(point: Vector2) -> Key:
+	var delta := point - wheel_center()
+	if delta.length() > WHEEL_RADIUS or Rect2(-WHEEL_CANCEL_SIZE/2,WHEEL_CANCEL_SIZE).has_point(delta):
+		return KEY_NONE
+	var offset := roundi(delta.angle_to(Vector2.UP)/(TAU/TOOLS.size()))
+	return TOOLS[posmod(-offset if left_handed else offset,TOOLS.size())]
 
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		if pressed == KEY_Q and not radial and not bottom_bounds(KEY_Q).grow(12).has_point(event.position):
-			radial = true
-			stick.hide()
-		focus = hit(event.position)
-		queue_redraw()
-	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+func _input(event: InputEvent) -> void:
+	var web_touch_canceled := false
+	if event is InputEventScreenTouch and not event.pressed:
+		web_touch_canceled = web_canceled.erase(event.index)
+	if not is_visible_in_tree():
 		return
-	var code := hit(event.position)
-	accept_event()
-	if event.pressed:
-		pressed = code
-		focus = code
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			start_pointer(event.index,event.position)
+		elif pointer == event.index:
+			if event.canceled or web_touch_canceled:
+				close_wheel()
+			else:
+				finish_pointer(event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		if pointer == event.index:
+			move_pointer(event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			start_pointer(MOUSE_POINTER,event.position)
+		elif pointer == MOUSE_POINTER:
+			finish_pointer(event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and pointer == MOUSE_POINTER:
+		move_pointer(event.position)
+		get_viewport().set_input_as_handled()
+
+func start_pointer(id: int, point: Vector2) -> void:
+	if pointer != NO_POINTER:
+		return
+	pointer = id
+	origin = point
+	previous_point = point
+	focus = KEY_NONE
+	if chart.expanded:
+		pressed = button_at(point)
+		gesture = Gesture.BUTTON
 	elif radial:
-		close_wheel()
-		if code != KEY_NONE:
-			chosen.emit(code)
-	elif pressed == code and code != KEY_NONE:
-		pressed = KEY_NONE
-		focus = KEY_NONE
-		if code == KEY_Q:
-			radial = true
-			stick.hide()
-		else:
-			chosen.emit(code)
+		gesture = Gesture.WHEEL
+		focus = wheel_choice(point)
+	elif stick.get_rect().has_point(point):
+		gesture = Gesture.STICK
+		stick.aim(point)
+	elif decisions_area().has_point(point):
+		gesture = Gesture.DECISION
+		pressed = decision_at(point)
+		focus = pressed
+	else:
+		pressed = button_at(point)
+		gesture = Gesture.BUTTON if pressed != KEY_NONE else Gesture.SCENE
+		focus = pressed
 	queue_redraw()
+
+func move_pointer(point: Vector2) -> void:
+	var displacement := point - origin
+	var delta := point - previous_point
+	previous_point = point
+	moved = moved or displacement.length() >= SWIPE_DISTANCE
+	match gesture:
+		Gesture.SCENE:
+			look_dragged.emit(delta * 0.005)
+		Gesture.STICK:
+			stick.aim(point)
+		Gesture.DECISION:
+			decision_swipe = decision_swipe or (
+				absf(displacement.x) >= SWIPE_DISTANCE and absf(displacement.x) >= absf(displacement.y))
+			focus = decision_at(point) if decision_swipe or not moved else KEY_NONE
+		Gesture.BUTTON:
+			if pressed == KEY_Q and moved and not bottom_bounds(KEY_Q).grow(8).has_point(point):
+				radial = true
+				gesture = Gesture.WHEEL
+				focus = wheel_choice(point)
+				sync_stick()
+			elif moved:
+				focus = KEY_NONE
+		Gesture.WHEEL:
+			focus = wheel_choice(point)
+	queue_redraw()
+
+func finish_pointer(point: Vector2) -> void:
+	if not moved and gesture != Gesture.SCENE and point.distance_to(origin) >= SWIPE_DISTANCE:
+		move_pointer(point)
+	var code := KEY_NONE
+	var selection := KEY_NONE
+	var open_wheel := false
+	match gesture:
+		Gesture.DECISION:
+			var decision := decision_at(point)
+			if decision_swipe:
+				selection = decision
+			elif not moved and pressed == decision:
+				code = decision
+		Gesture.BUTTON:
+			if not moved and button_at(point) == pressed:
+				open_wheel = pressed == KEY_Q
+				code = KEY_NONE if open_wheel else pressed
+		Gesture.WHEEL:
+			if origin.distance_to(wheel_center()) <= WHEEL_RADIUS:
+				code = wheel_choice(point)
+	if radial:
+		close_wheel()
+	else:
+		reset_pointer()
+	radial = open_wheel
+	focus = selection
+	sync_stick()
+	if code == KEY_H:
+		set_left_handed(not left_handed)
+	elif code != KEY_NONE:
+		chosen.emit(code)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		close_wheel()
 
 func caption(center: Vector2, text: String, height: int, color: Color) -> void:
 	var width := FONT.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,height).x
@@ -168,71 +362,71 @@ func icon(code: Key, at: Vector2, ink: Color) -> void:
 					draw_arc(Vector2.ZERO,r,-0.85,0.85,10,ink,2)
 	draw_set_transform(Vector2.ZERO)
 
-func frame(rect: Rect2, selected: bool) -> void:
-	var w := rect.size.x
-	var h := rect.size.y
-	var points := PackedVector2Array([Vector2(5,0), Vector2(w-5,0), Vector2(w,5), Vector2(w,h-5), Vector2(w-5,h), Vector2(5,h), Vector2(0,h-5), Vector2(0,5), Vector2(5,0)])
-	draw_set_transform(rect.position.round())
-	draw_colored_polygon(points,AMBER if selected else Color("100e09ed"))
-	draw_polyline(points,Color("ffda78") if selected else IVORY,2)
-	draw_set_transform(Vector2.ZERO)
+func make_button(paper: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = paper
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	return style
 
 func draw_wheel() -> void:
 	var center := wheel_center()
-	draw_circle(center,WHEEL_RADIUS,Color("100e09a8"))
-	draw_arc(center,WHEEL_RADIUS,0,TAU,100,IVORY,1)
-	for i in 3:
+	draw_circle(center,WHEEL_RADIUS,Color("16130fba"))
+	draw_arc(center,WHEEL_RADIUS,0,TAU,96,Color("d5b874ba"),1)
+	for i in TOOLS.size():
 		var code: Key = TOOLS[i]
-		var angle := -PI/2 - i*TAU/3
+		var angle := -PI/2 + (i if left_handed else -i) * TAU/3.0
 		var points := PackedVector2Array([center])
-		for step in range(-20,21):
-			points.append(center + Vector2.RIGHT.rotated(angle+step*PI/60)*WHEEL_RADIUS)
+		for step in range(-12,13):
+			points.append(center + Vector2.RIGHT.rotated(angle+step*PI/36.0)*WHEEL_RADIUS)
 		var selected := focus == code
 		if selected:
 			draw_colored_polygon(points,Color("ffc042df"))
-		draw_line(center,points[1],IVORY,1)
-		var pos := center + Vector2.RIGHT.rotated(angle)*60
+		draw_line(center,points[1],Color("d5b87488"),1)
+		var pos := center + Vector2.RIGHT.rotated(angle)*67
 		var ink := DARK if selected else IVORY
-		icon(code,pos-Vector2(0,11),ink)
-		var title: String = NAMES[code]
+		icon(code,pos-Vector2(0,10),ink)
+		caption(pos+Vector2(0,13),NAMES[code],18,ink)
 		if code == KEY_F:
-			title = "Apagar" if light_on else "Encender"
-		if code == KEY_M:
-			title = "Activar" if AudioServer.is_bus_mute(0) else "Silenciar"
-		caption(pos+Vector2(0,13),title,17,ink)
-	draw_circle(center,CANCEL_RADIUS,Color("100e09bb"))
-	draw_arc(center,CANCEL_RADIUS,0,TAU,40,IVORY,1)
-	for x in [-7,7]:
-		draw_line(center+Vector2(x,-7),center+Vector2(-x,7),IVORY,2)
+			caption(pos+Vector2(0,26),"Encendida" if light_on else "Apagada",14,ink)
+		elif code == KEY_M:
+			caption(pos+Vector2(0,26),"Silenciado" if AudioServer.is_bus_mute(0) else "Activo",14,ink)
+	draw_circle(center,WHEEL_CANCEL_SIZE.x/2,Color("211b12ed"))
+	draw_arc(center,WHEEL_CANCEL_SIZE.x/2,0,TAU,40,Color("d5b874ba"),1)
+	for x in [-6,6]:
+		draw_line(center+Vector2(x,-6),center+Vector2(-x,6),AMBER,2)
+
+func draw_button(code: Key, rect: Rect2) -> void:
+	var selected := focus == code
+	var ink := DARK if selected else IVORY
+	draw_style_box(active_button if selected else idle_button,rect)
+	icon(code,rect.get_center()-Vector2(0,8),DARK if selected else Color("edcc86"))
+	caption(rect.get_center()+Vector2(0,13),NAMES[code],18,ink)
 
 func _draw() -> void:
+	if chart.expanded:
+		return
 	if not radial:
-		for i in 90:
-			draw_rect(Rect2(0,size.y-270+i*3,size.x,3),Color(0.035,0.024,0.01,smoothstep(0,55,i)*0.97))
-	draw_rect(Rect2(12,14,75,27),Color("0d0907ce"))
-	draw_circle(Vector2(26,27),5,Color("ff4936"))
-	caption(Vector2(58,27),"REC",22,IVORY)
+		for i in 64:
+			draw_rect(Rect2(0,safe_bounds.end.y-192+i*3,size.x,3),
+				Color(0.05,0.04,0.025,smoothstep(0,56,i)*0.78))
+		if safe_bounds.end.y < size.y:
+			draw_rect(Rect2(0,safe_bounds.end.y,size.x,size.y-safe_bounds.end.y),Color(0.05,0.04,0.025,0.78))
+	var rec := safe_bounds.position + Vector2(MARGIN,MARGIN)
+	draw_rect(Rect2(rec,Vector2(66,23)),Color("18130dcc"))
+	draw_circle(rec+Vector2(11,11),4,Color("ff7658"))
+	caption(rec+Vector2(39,11),"REC",20,IVORY)
 	if radial:
 		draw_wheel()
 		return
-	var baseline := size.y - 203
-	if FONT.get_string_size(prompt,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x > 332:
-		baseline -= 23
-	draw_multiline_string(FONT,Vector2(14,baseline),prompt,HORIZONTAL_ALIGNMENT_LEFT,332,22,2,IVORY)
+	var area := decisions_area()
+	var baseline := area.position.y - 9
+	if FONT.get_string_size(prompt,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x > area.size.x:
+		baseline -= 19
+	draw_multiline_string(FONT,Vector2(area.position.x,baseline),prompt,HORIZONTAL_ALIGNMENT_LEFT,area.size.x,20,2,IVORY)
 	for i in options.size():
-		var rect := button_bounds(i)
-		var code: Key = options[i]
-		var selected := focus == code or (focus == KEY_NONE and i == 0)
-		var ink := DARK if selected else IVORY
-		frame(rect,selected)
-		icon(code,rect.get_center()-Vector2(0,11),ink)
-		caption(rect.get_center()+Vector2(0,14),NAMES[code],21,ink)
-	if at_crossing:
-		var box := bottom_bounds(KEY_E)
-		frame(box,focus == KEY_E)
-		var ink := DARK if focus == KEY_E else IVORY
-		icon(KEY_E,box.get_center()-Vector2(35,0),ink)
-		caption(box.get_center()+Vector2(17,0),"Caja",23,ink)
-	var dial := bottom_bounds(KEY_Q).get_center()
-	icon(KEY_Q,dial-Vector2(0,10),AMBER)
-	caption(dial+Vector2(0,16),"Equipo",19,IVORY)
+		draw_button(options[i],button_bounds(i))
+	for code in DOCK:
+		if code != KEY_E or at_crossing:
+			draw_button(code,bottom_bounds(code))
