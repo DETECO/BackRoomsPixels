@@ -1,4 +1,4 @@
-# Backrooms
+# BackRoomsPixels
 
 Proyecto de terror en primera persona en Godot 4. La exploración por nodos combinará mapas procedurales con decisiones sobre objetos y rutas.
 
