@@ -1,0 +1,132 @@
+extends RefCounted
+
+const SPACING := 20
+const PASSAGE_HALF_WIDTH := 2
+const CLEARANCE := .23
+const CARDINALS := [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]
+const BOARD := Rect2i(-2,-3,5,6)
+const START := 0
+
+var seed_value: int
+var rooms: Array[Rect2i] = []
+var centers: Array[Vector2i] = []
+var neighbors: Array[PackedInt32Array] = []
+var corridors: Dictionary[Vector2i,Rect2i] = {}
+var cells: Dictionary[Vector2i,bool] = {}
+var columns: Array[Vector2] = []
+var damp_rooms: Array[int] = []
+var reserved: Dictionary[String,Vector3] = {}
+
+func _init(value: int) -> void:
+	seed_value = value
+	var rng := RandomNumberGenerator.new()
+	rng.seed = value
+	var slots: Dictionary[Vector2i,int] = {}
+	add_room(Vector2i.ZERO,slots,rng)
+	add_room(Vector2i.UP,slots,rng)
+	connect_rooms(0,1)
+	var count := rng.randi_range(8,10)
+	while rooms.size() < count:
+		var frontier: Array[Vector2i] = []
+		for slot in slots:
+			if neighbors[slots[slot]].size() >= 3:
+				continue
+			for index in CARDINALS.size():
+				var next := slot+Vector2i(CARDINALS[index])
+				if BOARD.has_point(next) and not slots.has(next):
+					frontier.append(Vector2i(slots[slot],index))
+		if frontier.is_empty():
+			break
+		var choice := frontier[rng.randi_range(0,frontier.size()-1)]
+		var slot := centers[choice.x]/SPACING + Vector2i(CARDINALS[choice.y])
+		connect_rooms(choice.x,add_room(slot,slots,rng))
+	var shortcuts: Array[Vector2i] = []
+	for slot in slots:
+		var room := slots[slot]
+		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+			var other := slots.get(slot+direction,-1) as int
+			if other >= 0 and not neighbors[room].has(other) and neighbors[room].size() < 3 and neighbors[other].size() < 3:
+				shortcuts.append(Vector2i(room,other))
+	if not shortcuts.is_empty():
+		var shortcut := shortcuts[rng.randi_range(0,shortcuts.size()-1)]
+		connect_rooms(shortcut.x,shortcut.y)
+	for rect in footprints():
+		for y in range(rect.position.y,rect.end.y):
+			for x in range(rect.position.x,rect.end.x):
+				cells[Vector2i(x,y)] = true
+	var marker_rooms := range(1,rooms.size())
+	for kind in ["companero","anomalia","escondite"]:
+		var choice := rng.randi_range(0,marker_rooms.size()-1)
+		reserved[kind] = stop(marker_rooms[choice])+Vector3(2,0,-2)
+		marker_rooms.remove_at(choice)
+
+func add_room(slot: Vector2i, slots: Dictionary[Vector2i,int], rng: RandomNumberGenerator) -> int:
+	var id := rooms.size()
+	var center := slot*SPACING
+	var shape := Vector2i(rng.randi_range(4,7),rng.randi_range(4,7))*2
+	rooms.append(Rect2i(center-shape/2,shape))
+	centers.append(center)
+	neighbors.append(PackedInt32Array())
+	slots[slot] = id
+	if id != START:
+		if rng.randi_range(0,2) == 0:
+			damp_rooms.append(id)
+		if rng.randi_range(0,1) == 0:
+			columns.append(Vector2(center)+Vector2(-2.8,2.8))
+	return id
+
+func connect_rooms(a: int, b: int) -> void:
+	neighbors[a].append(b)
+	neighbors[b].append(a)
+	var from := centers[a]
+	var to := centers[b]
+	var first := rooms[a]
+	var second := rooms[b]
+	if from.x != to.x:
+		var left_end := first.end.x if from.x < to.x else second.end.x
+		var right_start := second.position.x if from.x < to.x else first.position.x
+		corridors[edge(a,b)] = Rect2i(left_end,from.y-PASSAGE_HALF_WIDTH,right_start-left_end,PASSAGE_HALF_WIDTH*2)
+	else:
+		var north_end := first.end.y if from.y < to.y else second.end.y
+		var south_start := second.position.y if from.y < to.y else first.position.y
+		corridors[edge(a,b)] = Rect2i(from.x-PASSAGE_HALF_WIDTH,north_end,PASSAGE_HALF_WIDTH*2,south_start-north_end)
+
+func footprints() -> Array[Rect2i]:
+	var result := rooms.duplicate()
+	result.append_array(corridors.values())
+	return result
+
+static func edge(a: int, b: int) -> Vector2i:
+	return Vector2i(mini(a,b),maxi(a,b))
+
+func stop(room: int) -> Vector3:
+	return Vector3(centers[room].x,1.5,centers[room].y)
+
+func path(a: int, b: int) -> PackedVector3Array:
+	return PackedVector3Array([stop(a),stop(b)])
+
+func direction_to(a: int, b: int) -> Vector2i:
+	return (centers[b]-centers[a])/SPACING
+
+func doorway(a: int, b: int) -> AABB:
+	var direction := direction_to(a,b)
+	var room := rooms[a]
+	var point := Vector2(centers[a]+direction*room.size/2)
+	var size := Vector2(.4,3.6) if direction.x else Vector2(3.6,.4)
+	return AABB(Vector3(point.x-size.x/2,.20,point.y-size.y/2),Vector3(size.x,2.60,size.y))
+
+func room_at(point: Vector2) -> int:
+	for room in rooms.size():
+		if Rect2(rooms[room]).has_point(point):
+			return room
+	return -1
+
+func walkable(point: Vector2) -> bool:
+	for offset in [Vector2(-CLEARANCE,-CLEARANCE),Vector2(CLEARANCE,-CLEARANCE),
+			Vector2(-CLEARANCE,CLEARANCE),Vector2(CLEARANCE,CLEARANCE)]:
+		if not cells.has(Vector2i((point+offset).floor())):
+			return false
+	for column in columns:
+		if Rect2(column-Vector2(.39,.41),Vector2(.78,.82)).grow(CLEARANCE).has_point(point):
+			return false
+	return true

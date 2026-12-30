@@ -1,5 +1,6 @@
 extends Node3D
 
+const GENERATED := preload("res://scripts/plano_procedural.gd")
 const PLAN := preload("res://scripts/plano.gd")
 const SURFACE := preload("res://shaders/sala.gdshader")
 const HEIGHT := 3.0
@@ -22,12 +23,13 @@ const COLUMNS := [
 	Vector2(14.3,-11.3), Vector2(15.6,-7), Vector2(4,-27.6),
 ]
 
+var procedural: GENERATED
 var cells := {}
 var wallpaper: ShaderMaterial
 var carpet: ShaderMaterial
 var ceiling: ShaderMaterial
 var panel_mesh: BoxMesh
-var photograph := Node3D.new()
+var photograph: Node3D
 
 func _ready() -> void:
 	wallpaper = surface(0)
@@ -42,6 +44,19 @@ func _ready() -> void:
 	panel_mesh.material = panels
 	panel_mesh.size = Vector3(1.48,.06,.74)
 
+	if procedural != null:
+		cells = procedural.cells
+		for rect in procedural.footprints():
+			build_room(rect)
+		for point in procedural.columns:
+			add_column(point)
+		for rect in procedural.footprints():
+			var center := Vector2(rect.get_center())
+			fixture(Vector3(center.x,2.96,center.y))
+			if rect.size.length() >= 14:
+				var offset := Vector2(2.5,0) if rect.size.x > rect.size.y else Vector2(0,2.5)
+				fixture(Vector3(center.x+offset.x,2.96,center.y+offset.y))
+		return
 	var footprints := PLAN.ROOMS.values()
 	footprints.append(PLAN.PASSAGE)
 	for rect: Rect2i in footprints:
@@ -51,10 +66,13 @@ func _ready() -> void:
 	for rect: Rect2i in footprints:
 		build_room(rect)
 	for p in COLUMNS:
-		block(Vector3(p.x,HEIGHT/2,p.y),Vector3(.78,HEIGHT,.82),wallpaper)
+		add_column(p)
 	for p in LIGHTS:
 		fixture(p)
 	build_anomalies()
+
+func add_column(point: Vector2) -> void:
+	block(Vector3(point.x,HEIGHT/2,point.y),Vector3(.78,HEIGHT,.82),wallpaper)
 
 func surface(kind: int) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
@@ -130,6 +148,7 @@ func build_anomalies() -> void:
 
 	var plinth := finish(Color("54503a"))
 	block(PLAN.PHOTO-Vector3(0,.61,.045),Vector3(.52,.86,.46),plinth)
+	photograph = Node3D.new()
 	add_child(photograph)
 	block(PLAN.PHOTO,Vector3(.44,.31,.06),brass,photograph)
 	block(PLAN.PHOTO+Vector3(0,0,.035),Vector3(.375,.244,.021),finish(Color("ded0a9")),photograph)

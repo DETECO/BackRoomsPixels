@@ -1,6 +1,7 @@
 extends Node3D
 
 const ROOMS := preload("res://scripts/escenario.gd")
+const GENERATED := preload("res://scripts/plano_procedural.gd")
 const PLAN := preload("res://scripts/plano.gd")
 const Place = PLAN.Place
 const STEP_SOUND := preload("res://scripts/pasos.gd")
@@ -42,7 +43,8 @@ const CLUES := {
 @onready var camera: Camera3D = $Camara
 @onready var torch: SpotLight3D = $Camara/Linterna
 
-var place := Place.CROSSING
+var procedural: GENERATED
+var place: int = Place.CROSSING
 var history: Array[int] = []
 var moving := false
 var opened := false
@@ -50,7 +52,7 @@ var listened := false
 var photo_taken := false
 var listening := false
 var has_started := false
-var lid := Node3D.new()
+var lid: Node3D
 var chart := preload("res://scripts/mapa.gd").new()
 var panel := preload("res://scripts/panel.gd").new()
 var menu := preload("res://scripts/menu.gd").new()
@@ -80,6 +82,20 @@ var beat_phase := 0.0
 var pulse := 67.0
 var alarm := 0.0
 
+func _enter_tree() -> void:
+	var seed_text := ""
+	if OS.has_feature("web"):
+		var value: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('semilla')")
+		if value is String:
+			seed_text = value
+	else:
+		for argument in OS.get_cmdline_user_args():
+			if argument.begins_with("--semilla="):
+				seed_text = argument.trim_prefix("--semilla=")
+	if seed_text.is_valid_int():
+		procedural = GENERATED.new(seed_text.to_int())
+		$Salas.procedural = procedural
+
 func _exit_tree() -> void:
 	hum.stop()
 	gallery_hum.stop()
@@ -88,7 +104,14 @@ func _exit_tree() -> void:
 	Input.emulate_mouse_from_touch = false
 
 func _ready() -> void:
-	build_case()
+	if procedural == null:
+		build_case()
+	else:
+		camera.position = procedural.stop(GENERATED.START)
+		chart.procedural = procedural
+		steps.procedural = procedural
+		for node in [$Panel0,$Panel1,$Luz0,$Luz1]:
+			node.hide()
 	add_dust()
 	add_child(steps)
 	steps.contact.connect(player_step)
@@ -104,7 +127,8 @@ func _ready() -> void:
 	gallery_hum.volume_db = -18
 	gallery_hum.max_distance = 10.0
 	add_child(gallery_hum)
-	gallery_hum.play()
+	if procedural == null:
+		gallery_hum.play()
 	add_child(chart)
 	panel.chart = chart
 	panel.scene_action = scene_action
@@ -146,6 +170,7 @@ func build_case() -> void:
 	var olive := Color("41442a")
 	var steel := Color("21241b")
 	var brass := Color("db982c")
+	lid = Node3D.new()
 	chest.add_child(lid)
 	lid.position = Vector3(0, 0.61, -0.39)
 	block(lid, Vector3(0,0.09,0.39), Vector3(1.48,0.18,0.82), olive)
@@ -238,6 +263,25 @@ func resume() -> void:
 	chart.show()
 
 func choices_here() -> Dictionary:
+	if procedural != null:
+		var previous: int = -1 if history.is_empty() else history.back()
+		var available := {}
+		var southern := -1
+		var keys := [KEY_LEFT,KEY_UP,KEY_RIGHT]
+		for room in procedural.neighbors[place]:
+			if room == previous:
+				continue
+			var index := GENERATED.CARDINALS.find(procedural.direction_to(place,room))
+			if index < keys.size():
+				available[keys[index]] = room
+			else:
+				southern = room
+		if southern >= 0:
+			for key in keys:
+				if not available.has(key):
+					available[key] = southern
+					break
+		return available
 	var available: Dictionary = FORWARD_OPTIONS.get(place,{})
 	if not history.is_empty() and available.values().has(history.back()):
 		available = available.duplicate()
@@ -273,6 +317,8 @@ func route_opening(code: Key, target: int) -> Vector3:
 	return at
 
 func route_target(code: Key, target: int) -> AABB:
+	if procedural != null:
+		return procedural.doorway(place,target)
 	var at := route_opening(code,target)
 	if place == Place.CROSSING:
 		var edge := -7.6 if code == KEY_LEFT else (4.4 if code == KEY_RIGHT else -1.7)
@@ -284,8 +330,11 @@ func route_target(code: Key, target: int) -> AABB:
 	var footprint := Vector2(.35,1.9) if absf(approach.x) > absf(approach.z) else Vector2(1.9,.35)
 	return AABB(Vector3(at.x-footprint.x/2,.20,at.z-footprint.y/2),Vector3(footprint.x,2.60,footprint.y))
 
+func scene_columns() -> Array:
+	return procedural.columns if procedural != null else ROOMS.COLUMNS
+
 func target_visible(origin: Vector3, hit: Vector3) -> bool:
-	for column: Vector2 in ROOMS.COLUMNS:
+	for column: Vector2 in scene_columns():
 		var bounds := AABB(Vector3(column.x-.39,0,column.y-.41),Vector3(.78,ROOMS.HEIGHT,.82))
 		if bounds.intersects_segment(origin,hit) != null:
 			return false
@@ -311,9 +360,9 @@ func scene_action(point: Vector2) -> Key:
 			targets[code] = route_target(code,available[code])
 		if not history.is_empty():
 			targets[KEY_DOWN] = route_target(KEY_DOWN,history.back())
-		if place == Place.ARCHIVE and not photo_taken:
+		if procedural == null and place == Place.ARCHIVE and not photo_taken:
 			targets[KEY_G] = PHOTO_TARGET
-		if place == Place.CROSSING or place == Place.CASE:
+		if procedural == null and place in [Place.CROSSING,Place.CASE]:
 			targets[KEY_E if place == Place.CROSSING else (KEY_NONE if opened else KEY_2)] = CRATE_TARGET
 	var selected := KEY_NONE
 	var nearest := INF
@@ -328,11 +377,14 @@ func scene_action(point: Vector2) -> Key:
 	# An opened crate still occludes the floor beneath it.
 	if nearest < INF:
 		return selected
-	if place == Place.CROSSING and ray.y < -.01:
+	if (procedural != null or place == Place.CROSSING) and ray.y < -.01:
 		var floor_hit := origin + ray * (-origin.y/ray.y)
 		var point_on_floor := Vector2(floor_hit.x,floor_hit.z).snapped(Vector2(.4,.4))
 		var target := Vector3(point_on_floor.x,1.5,point_on_floor.y)
-		if LOCAL_FLOOR.has_point(point_on_floor) and camera.position.distance_to(target) > .50 and target_visible(origin,floor_hit):
+		var floor_area := room_area().grow(-GENERATED.CLEARANCE) if procedural != null else LOCAL_FLOOR
+		var from := Vector2(camera.position.x,camera.position.z)
+		if floor_area.has_point(point_on_floor) and camera.position.distance_to(target) > .50 and target_visible(origin,floor_hit) \
+				and (procedural == null or joystick_position(from,point_on_floor).is_equal_approx(point_on_floor)):
 			local_candidate = target
 			return KEY_Z
 	return KEY_NONE
@@ -341,6 +393,18 @@ func action_identity(code: Key) -> Variant:
 	return local_candidate if code == KEY_Z else code
 
 func refresh() -> void:
+	if procedural != null:
+		var available := choices_here()
+		var choices := available.keys()
+		var names := {}
+		for key in choices:
+			var index := GENERATED.CARDINALS.find(procedural.direction_to(place,available[key]))
+			names[key] = ["Oeste","Norte","Este","Sur"][index]
+		if not history.is_empty():
+			choices.append(KEY_DOWN)
+			names[KEY_DOWN] = "Regresar"
+		panel.configure("",choices,true,names)
+		return
 	if place == Place.CASE:
 		if opened:
 			panel.configure("Está vacía. Los golpes vienen del pasillo.",[KEY_DOWN],true)
@@ -365,7 +429,7 @@ func refresh() -> void:
 	panel.configure(clue,choices,place != Place.CROSSING,labels)
 
 func travel(target: int, returning := false) -> void:
-	var route := PLAN.path_between(place,target)
+	var route := procedural.path(place,target) if procedural != null else PLAN.path_between(place,target)
 	if camera.position.distance_to(route[0]) > .04:
 		route.insert(0,camera.position)
 	travel_target = target
@@ -393,7 +457,7 @@ func advance_route(delta: float) -> void:
 	if not Ajustes.reduced_motion and manual_look <= 0:
 		var heading := track.yaw(walked,direction)
 		var pitch := 0.0
-		if direction > 0 and not local_walk:
+		if procedural == null and direction > 0 and not local_walk:
 			var arrival := 1.0-smoothstep(.0,1.1,remaining)
 			if travel_target == Place.CASE:
 				heading = lerp_angle(heading,CASE_ANGLE.y,arrival)
@@ -423,11 +487,11 @@ func end_route() -> void:
 			history.pop_back()
 		else:
 			history.append(place)
-			if travel_target != Place.CASE:
+			if procedural != null or travel_target != Place.CASE:
 				chart.discover(travel_target)
 				if not torch.visible:
 					chart.lose_sanity(20)
-				elif travel_target == Place.LEFT:
+				elif procedural == null and travel_target == Place.LEFT:
 					chart.lose_sanity(10)
 		place = travel_target
 	moving = false
@@ -484,20 +548,28 @@ func clear_of_obstacle(from: Vector2, to: Vector2, obstacle: Rect2) -> bool:
 	var bounds := AABB(Vector3(box.position.x,-1,box.position.y),Vector3(box.size.x,2,box.size.y))
 	return bounds.intersects_segment(Vector3(from.x,0,from.y),Vector3(to.x,0,to.y)) == null
 
-func joystick_clear(from: Vector2, to: Vector2) -> bool:
+func room_area() -> Rect2:
+	if procedural != null:
+		return Rect2(procedural.rooms[place])
 	var room := PLAN.Place.CROSSING if place == Place.CASE else place
-	if not Rect2(PLAN.ROOMS[room]).grow(-.23).has_point(to):
+	return Rect2(PLAN.ROOMS[room])
+
+func joystick_clear(from: Vector2, to: Vector2) -> bool:
+	if not room_area().grow(-GENERATED.CLEARANCE).has_point(to):
 		return false
-	for column: Vector2 in ROOMS.COLUMNS:
+	for column: Vector2 in scene_columns():
 		if not clear_of_obstacle(from,to,Rect2(column-Vector2(.39,.41),Vector2(.78,.82))):
 			return false
-	if room == Place.CROSSING and not clear_of_obstacle(from,to,Rect2(CRATE_TARGET.position.x,CRATE_TARGET.position.z,CRATE_TARGET.size.x,CRATE_TARGET.size.z)):
+	if procedural != null:
+		return true
+	if place in [Place.CROSSING,Place.CASE] and not clear_of_obstacle(from,to,Rect2(CRATE_TARGET.position.x,CRATE_TARGET.position.z,CRATE_TARGET.size.x,CRATE_TARGET.size.z)):
 		return false
-	return room != Place.ARCHIVE or clear_of_obstacle(from,to,PHOTO_PEDESTAL)
+	return place != Place.ARCHIVE or clear_of_obstacle(from,to,PHOTO_PEDESTAL)
 
 func joystick_position(from: Vector2, desired: Vector2) -> Vector2:
 	# The stop stays reachable on a straight segment when joining the authored route.
-	var anchor := Vector2(PLAN.STOPS[place].x,PLAN.STOPS[place].z)
+	var stop: Vector3 = procedural.stop(place) if procedural != null else PLAN.STOPS[place]
+	var anchor := Vector2(stop.x,stop.z)
 	for at in [desired,Vector2(desired.x,from.y),Vector2(from.x,desired.y)]:
 		if joystick_clear(from,at) and joystick_clear(anchor,at):
 			return at
@@ -555,7 +627,15 @@ func handle_key(code: Key) -> void:
 			set_gait((gait+1)%SPEEDS.size())
 			return
 		KEY_Z:
-			if place == Place.CROSSING and (not moving or local_walk):
+			if moving and not local_walk:
+				return
+			if procedural != null:
+				var from := Vector2(camera.position.x,camera.position.z)
+				var destination := Vector2(local_candidate.x,local_candidate.z)
+				if camera.position.distance_to(local_candidate) > .50 and local_candidate.y == 1.5 \
+						and joystick_position(from,destination).is_equal_approx(destination):
+					begin_route(PackedVector3Array([camera.position,local_candidate]),true)
+			elif place == Place.CROSSING:
 				begin_route(PackedVector3Array([camera.position,local_candidate]),true)
 			return
 		KEY_O:
@@ -590,6 +670,8 @@ func handle_key(code: Key) -> void:
 	var available := choices_here()
 	if available.has(code):
 		travel(available[code])
+	elif procedural != null:
+		return
 	elif place == Place.CROSSING and code == KEY_E:
 		travel(Place.CASE)
 	elif place == Place.ARCHIVE and code == KEY_G and not photo_taken:
@@ -634,10 +716,11 @@ func _process(delta: float) -> void:
 		update_pulse(delta)
 	chart.track(camera)
 	elapsed += delta
-	var flicker := fmod(elapsed,8.0)
-	var dim := flicker > 7.76 and sin(elapsed*65.0) > 0.0
-	$Luz1.light_energy = .15 if dim else 1.7
-	$Panel1.visible = not dim
+	if procedural == null:
+		var flicker := fmod(elapsed,8.0)
+		var dim := flicker > 7.76 and sin(elapsed*65.0) > 0.0
+		$Luz1.light_energy = .15 if dim else 1.7
+		$Panel1.visible = not dim
 	var bob := sin(step_distance*TAU/STEP_SOUND.STRIDE)*.012*(maxf(velocity,joystick_velocity)/4.8)
 	camera.v_offset = lerpf(camera.v_offset,0.0 if Ajustes.reduced_motion else bob,1-exp(-10.0*delta))
 

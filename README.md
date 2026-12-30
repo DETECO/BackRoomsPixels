@@ -53,6 +53,14 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 
 La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. La distribución del nivel está diseñada a mano.
 
+## Prototipo procedural de Nivel 0
+
+Desde la web, pasa una semilla entera con `?semilla=42`. En Godot, arranca con `godot --path . -- --semilla=42`. El menú inicial y los controles son los habituales. Al omitir la semilla, se abre el mapa diseñado a mano.
+
+Cada semilla genera salas de distinto tamaño, pasillos reversibles y reservas de posición para futuras mecánicas. Usa **Acción** o doble toque en un umbral para viajar. El joystick permite explorar dentro de la sala y el mapa muestra las salas visitadas y sus conexiones inmediatas.
+
+Comprueba la generación y la escena con `godot --headless --path . --script tests/b1_semillas.gd -- --semilla=42`. Para comprobar el mapa original, ejecuta la misma prueba con `--solo-escena` como único argumento de usuario.
+
 ## Exportar para la web
 
 Con las plantillas de exportación de Godot 4.7.2 instaladas, genera el candidato local con el perfil **Web** desde la raíz del repositorio.

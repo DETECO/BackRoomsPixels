@@ -2,6 +2,7 @@ extends Node3D
 
 signal contact(damp: bool)
 
+const GENERATED := preload("res://scripts/plano_procedural.gd")
 const PLAN := preload("res://scripts/plano.gd")
 const DRY := [
 	preload("res://audio/pasos/seca_1.wav"),
@@ -19,6 +20,7 @@ const ROOM_DAMP := preload("res://audio/acustica/humeda_sala.wav")
 const STRIDE := 1.15
 const FIRST_CONTACT := .40
 
+var procedural: GENERATED
 var players: Array[AudioStreamPlayer3D] = []
 var audition := AudioStreamPlayer.new()
 var previous_clip: AudioStream
@@ -47,12 +49,16 @@ func advance(distance: float, listener: Camera3D, last_meters: float, gait := 0)
 	# Keep one audible contact if several stride marks pass during a slow frame.
 	while next_contact <= distance:
 		next_contact += [STRIDE,1.39,.91][gait]
-	var damp := PLAN.DAMP_CARPET.has_point(Vector2(listener.position.x,listener.position.z))
+	var at := Vector2(listener.position.x,listener.position.z)
+	var damp := PLAN.DAMP_CARPET.has_point(at)
+	var large := Rect2(PLAN.ROOMS[PLAN.Place.WET]).has_point(at) or Rect2(PLAN.ROOMS[PLAN.Place.PILLARS]).has_point(at)
+	if procedural != null:
+		var room := procedural.room_at(at)
+		damp = procedural.damp_rooms.has(room)
+		large = room >= 0 and procedural.rooms[room].get_area() >= 120
 	var player := players[side]
 	var right := listener.global_transform.basis.x
 	player.global_position = listener.global_position + right * (-.27 if side == 0 else .27) + Vector3.DOWN * .95
-	var at := Vector2(listener.position.x,listener.position.z)
-	var large := Rect2(PLAN.ROOMS[PLAN.Place.WET]).has_point(at) or Rect2(PLAN.ROOMS[PLAN.Place.PILLARS]).has_point(at)
 	player.stream = (ROOM_DAMP if damp else ROOM_DRY) if large else choose_clip(damp)
 	player.pitch_scale = randf_range(.95,1.055)*[1.0,1.08,.92][gait]
 	player.volume_db = randf_range(-10.5,-8.0) + (-1.5 if last_meters < .65 else 0.0) + [0.0,3.8,-9.0][gait]

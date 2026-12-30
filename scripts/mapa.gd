@@ -12,8 +12,10 @@ const INK := Color("d6d5ae")
 const GOLD := Color("ffca55")
 const FADED := Color("91a792")
 const WARNING := Color("ff825e")
+const GENERATED := preload("res://scripts/plano_procedural.gd")
 const PLAN := preload("res://scripts/plano.gd")
 
+var procedural: GENERATED
 var expanded := false
 var visited := {PLAN.Place.CROSSING: true}
 var sanity := 100
@@ -75,7 +77,7 @@ func track(camera: Camera3D) -> void:
 
 func lose_sanity(amount: int) -> void:
 	sanity = maxi(0, sanity - amount)
-	if sanity < 50 and distortion == -1:
+	if procedural == null and sanity < 50 and distortion == -1:
 		distortion = randi_range(0, 1)
 	queue_redraw()
 
@@ -90,11 +92,14 @@ func footer_button(bounds: Rect2, title: String, emphasized: bool) -> void:
 	label(Vector2(bounds.get_center().x-text_width/2,bounds.get_center().y+5),title,15)
 
 func discover(room: int) -> void:
-	if PLAN.ROOMS.has(room):
+	if procedural != null or PLAN.ROOMS.has(room):
 		visited[room] = true
 		queue_redraw()
 
 func draw_plan(frame: Rect2) -> void:
+	if procedural != null:
+		draw_procedural_plan(frame)
+		return
 	var visible_rooms: Dictionary = {}
 	for room: int in visited:
 		visible_rooms[room] = true
@@ -138,7 +143,33 @@ func draw_plan(frame: Rect2) -> void:
 	var crate := origin+Vector2(1.97,.6)*scale_factor
 	var crate_size := 5.0 if expanded else 3.0
 	draw_rect(Rect2(crate-Vector2.ONE*crate_size/2,Vector2.ONE*crate_size),GOLD,not opened)
-	var at := origin+player*scale_factor
+	draw_player(origin+player*scale_factor)
+
+func procedural_footprints() -> Dictionary[Rect2i,bool]:
+	var footprints: Dictionary[Rect2i,bool] = {}
+	for room: int in visited:
+		footprints[procedural.rooms[room]] = true
+		for neighbor in procedural.neighbors[room]:
+			var explored := visited.has(neighbor)
+			footprints[procedural.rooms[neighbor]] = explored
+			footprints[procedural.corridors[GENERATED.edge(room,neighbor)]] = explored
+	return footprints
+
+func draw_procedural_plan(frame: Rect2) -> void:
+	var footprints := procedural_footprints()
+	var world_bounds := Rect2(procedural.rooms[GENERATED.START])
+	for footprint in footprints:
+		world_bounds = world_bounds.merge(Rect2(footprint))
+	var scale_factor := minf(frame.size.x/world_bounds.size.x,frame.size.y/world_bounds.size.y)
+	var origin := frame.get_center()-world_bounds.get_center()*scale_factor
+	for footprint in footprints:
+		var known := footprints[footprint]
+		var rect := Rect2(origin+Vector2(footprint.position)*scale_factor,Vector2(footprint.size)*scale_factor)
+		draw_rect(rect,Color("495442") if known else Color("222e25"))
+		draw_rect(rect,INK if known else Color("576451"),false,1)
+	draw_player(origin+player*scale_factor)
+
+func draw_player(at: Vector2) -> void:
 	var radius := 24.0 if expanded else 15.0
 	var cone := PackedVector2Array([at])
 	for i in range(9):
@@ -226,12 +257,15 @@ func _draw() -> void:
 	var map_bottom := minf(close_bounds().position.y-106,map_top+safe_bounds.size.x*1.21)
 	draw_plan(Rect2(Vector2(header.x,map_top),Vector2(safe_bounds.size.x-2*MARGIN,maxf(50,map_bottom-map_top))))
 	var stats := Vector2(header.x,map_bottom+19)
-	label(stats,"%d de %d zonas exploradas" % [visited.size(),PLAN.ROOMS.size()],14,INK)
+	var total_rooms := procedural.rooms.size() if procedural != null else PLAN.ROOMS.size()
+	label(stats,"%d de %d zonas exploradas" % [visited.size(),total_rooms],14,INK)
 	label(stats+Vector2(0,21),"CORDURA   %d %%" % sanity,14,accent)
 	var width := safe_bounds.size.x-2*MARGIN
 	draw_rect(Rect2(stats+Vector2(0,29),Vector2(width,4)),Color("475340"))
 	draw_rect(Rect2(stats+Vector2(0,29),Vector2(width*sanity/100.0,4)),accent)
 	var note := "Recuerdos inestables" if distortion >= 0 else ("Caja abierta" if opened else "Caja cerrada")
+	if procedural != null:
+		note = "Semilla %d" % procedural.seed_value
 	label(stats+Vector2(0,52),note,12,FADED if distortion < 0 else WARNING)
 	footer_button(hand_bounds(),"Usar la derecha" if left_handed else "Usar la izquierda",false)
 	footer_button(close_bounds(),"Cerrar mapa",true)
