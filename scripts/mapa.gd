@@ -1,6 +1,6 @@
 extends Control
 
-const MINI := Rect2(381, 7, 92, 77)
+const MINI := Rect2(256, 14, 92, 77)
 const PAPER := Color("101915")
 const INK := Color("d6d5ae")
 const GOLD := Color("ffca55")
@@ -18,10 +18,11 @@ var opened := false
 
 func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	get_viewport().size_changed.connect(resize_map)
 	resize_map()
 
 func resize_map() -> void:
-	var bounds := Rect2(0, 0, 480, 270) if expanded else MINI
+	var bounds := get_viewport_rect() if expanded else MINI
 	position = bounds.position
 	size = bounds.size
 	queue_redraw()
@@ -60,8 +61,8 @@ func _draw() -> void:
 	for y in range(0, int(size.y), grid):
 		draw_line(Vector2(0,y), Vector2(size.x,y), Color("253129"))
 
-	var scale_factor := 17.0 if expanded else 5.0
-	var origin := Vector2(160, 139) if expanded else Vector2(46, 27)
+	var scale_factor := 25.0 if expanded else 5.0
+	var origin := Vector2(180, 225) if expanded else Vector2(46, 27)
 	var width := 35.0 if expanded else 10.0
 	var junction := origin + Vector2(0, 2.4) * scale_factor
 	var hall := Rect2(junction - Vector2(5.2, 1.7)*scale_factor, Vector2(10.4, 4.6)*scale_factor)
@@ -102,21 +103,21 @@ func _draw() -> void:
 	draw_colored_polygon(arrow, GOLD)
 	var accent := WARNING if distortion >= 0 else GOLD
 	if expanded:
-		draw_line(Vector2(18,36),Vector2(462,36),FADED)
-		label(Vector2(18,25),"NIVEL 0   /   MAPA",15,GOLD)
-		label(Vector2(390,25),"Cerrar  [X]",12)
-		label(Vector2(301,78),"EXPLORACIÓN",11,FADED)
-		label(Vector2(301,99),"%d de 3 pasillos" % visited.count(true),14)
-		label(Vector2(301,132),"CORDURA   %d %%" % sanity,11,accent)
-		draw_rect(Rect2(301,141,144,5),fill)
-		draw_rect(Rect2(301,141,1.44*sanity,5),accent)
+		draw_line(Vector2(18,52),Vector2(342,52),FADED)
+		label(Vector2(18,36),"NIVEL 0   /   MAPA",18,GOLD)
+		label(Vector2(262,36),"Cerrar  [X]",14)
+		label(Vector2(50,410),"EXPLORACIÓN",14,FADED)
+		label(Vector2(195,410),"%d de 3 pasillos" % visited.count(true),16)
+		label(Vector2(50,454),"CORDURA   %d %%" % sanity,15,accent)
+		draw_rect(Rect2(50,466,260,6),fill)
+		draw_rect(Rect2(50,466,2.6*sanity,6),accent)
 		if distortion >= 0:
-			label(Vector2(301,164),"Recuerdos inestables",11,WARNING)
-		label(Vector2(301,195),"Posición",11)
-		draw_colored_polygon(PackedVector2Array([Vector2(286,185),Vector2(281,195),Vector2(291,195)]),GOLD)
-		draw_rect(Rect2(282,207,8,8), GOLD, not opened)
-		label(Vector2(301,215),"Caja abierta" if opened else "Caja",11)
-		label(Vector2(18,255),"Toca el mapa o pulsa Tab para volver",10,FADED)
+			label(Vector2(50,496),"Recuerdos inestables",14,WARNING)
+		label(Vector2(71,539),"Posición",15)
+		draw_colored_polygon(PackedVector2Array([Vector2(56,528),Vector2(50,539),Vector2(62,539)]),GOLD)
+		draw_rect(Rect2(185,528,11,11), GOLD, not opened)
+		label(Vector2(205,539),"Caja abierta" if opened else "Caja",15)
+		label(Vector2(50,size.y-45),"Toca el mapa para volver",15,FADED)
 	else:
 		draw_rect(Rect2(0,60,92,17),PAPER)
 		label(Vector2(6,72),"Mapa  +",10,INK)

@@ -9,7 +9,7 @@ const ROUTES := {
 }
 @onready var camera: Camera3D = $Camara
 @onready var torch: SpotLight3D = $Camara/Linterna
-@onready var hint: Label = $Ayuda
+
 var place := Place.CROSSING
 var moving := false
 var opened := false
@@ -19,7 +19,7 @@ var view := Vector2.ZERO
 var elapsed := 0.0
 var listening := false
 var chart := preload("res://scripts/mapa.gd").new()
-var stick := preload("res://scripts/palanca.gd").new()
+var panel := preload("res://scripts/panel.gd").new()
 var hum := AudioStreamPlayer.new()
 
 func _exit_tree() -> void:
@@ -32,11 +32,16 @@ func _ready() -> void:
 	hum.stream = sound(60, true)
 	hum.volume_db = -31
 	hum.play()
+	add_child(panel)
+	panel.chosen.connect(handle_key)
 	refresh()
-	add_child(stick)
-	stick.chosen.connect(handle_key)
 	add_child(chart)
+	chart.gui_input.connect(_on_map_input)
 	chart.track(camera)
+
+func _on_map_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		panel.close_wheel()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
 	var part := MeshInstance3D.new()
@@ -132,69 +137,26 @@ func pulse_light() -> void:
 		await get_tree().create_timer(0.37).timeout
 	listening = false
 
-var actions := HBoxContainer.new()
-
-func command(label: String, code: Key) -> void:
-	var button := Button.new()
-	button.text = label
-	button.custom_minimum_size = Vector2(0,34)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override("font_size",12)
-	button.add_theme_color_override("font_color", Color("ffe6a0"))
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color("171308ed")
-	bg.border_width_bottom = 1
-	bg.border_color = Color("b58c39")
-	button.add_theme_stylebox_override("normal",bg)
-	button.add_theme_stylebox_override("hover",bg)
-	button.pressed.connect(handle_key.bind(code))
-	actions.add_child(button)
-
 func refresh() -> void:
-	if not actions.is_inside_tree():
-		add_child(actions)
-		actions.position = Vector2(101,230)
-		actions.size = Vector2(373,34)
-	for child in actions.get_children():
-		actions.remove_child(child)
-		child.queue_free()
-	actions.show()
-	stick.returning = place != Place.CROSSING
-	stick.reset()
-	stick.show()
 	if place == Place.CROSSING:
-		command("Caja",KEY_E)
+		panel.configure("¿Qué camino eliges?", [KEY_LEFT, KEY_UP, KEY_RIGHT], false)
+	elif place == Place.CASE and not opened:
+		var clue := "Dos golpes. La luz sigue el ritmo." if listened else "Algo se mueve dentro de la caja."
+		panel.configure(clue, [KEY_1, KEY_2, KEY_DOWN], true)
 	else:
-		if place == Place.CASE and not opened:
-			command("Escuchar",KEY_1)
-			command("Abrir",KEY_2)
-		command("Volver",KEY_DOWN)
-	command("Linterna",KEY_F)
-	command("Sonido",KEY_M)
-	if place == Place.CROSSING:
-		hint.text = "Arrastra para mirar · Desliza y suelta para avanzar"
-	elif place == Place.CASE:
-		if opened:
-			hint.text = "Está vacía. Los golpes vienen del pasillo."
-		else:
-			var clue := "Algo se mueve dentro." if not listened else "Dos golpes. El fluorescente parpadea al mismo ritmo."
-			hint.text = clue
-	else:
-		hint.text = ROUTES[place]
+		var text := "Está vacía. Los golpes vienen del pasillo." if place == Place.CASE else str(ROUTES[place])
+		panel.configure(text, [KEY_DOWN], true)
 
 func travel(target: Place) -> void:
 	moving = true
-	actions.hide()
-	stick.hide()
+	panel.hide()
 	chart.hide()
-	hint.text = ""
 	view = Vector2.ZERO
 	var path := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	path.tween_property(camera, "rotation", Vector3.ZERO, 0.22)
 	if target == Place.CASE:
-		path.tween_property(camera,"position",Vector3(1.36,1.19,2.04),0.95)
-		path.parallel().tween_property(camera,"rotation",Vector3(-0.39,-0.25,0),0.95)
+		path.tween_property(camera,"position",Vector3(1.36,1.25,2.35),0.95)
+		path.parallel().tween_property(camera,"rotation",Vector3(-0.36,-0.32,0),0.95)
 	elif target == Place.CROSSING:
 		if place in ROUTES:
 			path.tween_property(camera,"position",Vector3(camera.position.x,1.5,2.4),1.2)
@@ -221,25 +183,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_TAB or (chart.expanded and event.keycode in [KEY_ESCAPE, KEY_X]):
-			stick.reset()
+			panel.close_wheel()
 			chart.toggle()
+			return
+		if panel.radial:
+			panel.close_wheel()
 			return
 		if not chart.expanded:
 			handle_key(event.keycode)
-	if chart.expanded:
+	if chart.expanded or panel.radial:
 		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		view += event.relative * 0.005
 		view = view.clamp(Vector2(-1.3,-0.85), Vector2(1.3,0.85))
-		var base := Vector3(-0.39,-0.25,0) if place == Place.CASE else Vector3.ZERO
+		var base := Vector3(-0.36,-0.32,0) if place == Place.CASE else Vector3.ZERO
 		camera.rotation = base - Vector3(view.y,view.x,0)
 
 func handle_key(code: Key) -> void:
 	if moving or chart.expanded:
 		return
 	match code:
+		KEY_TAB:
+			chart.toggle()
 		KEY_F:
 			torch.visible = not torch.visible
+			panel.light_on = torch.visible
 		KEY_M:
 			AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
 		KEY_DOWN, KEY_ESCAPE:

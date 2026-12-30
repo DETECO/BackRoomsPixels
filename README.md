@@ -2,17 +2,19 @@
 
 [Jugar en el navegador](https://deteco.github.io/BackRoomsPixels/)
 
-Prototipo 0.2 de terror en primera persona. En el cruce del Nivel 0 hay tres pasillos y una caja cerrada. Escucha cómo responde la habitación.
+Prototipo 0.3 de terror en primera persona. En el cruce del Nivel 0 hay tres pasillos y una caja cerrada. Escucha cómo responde la habitación.
 
 ## Mapa y controles táctiles
 
-Desliza la palanca y suelta para elegir un pasillo. Desliza hacia abajo para volver. Arrastra sobre la escena para mirar. Toca el minimapa para ampliar el plano y vuelve a tocar para cerrarlo.
+Juega en vertical. Toca un camino o la caja en el panel inferior. También puedes deslizar la palanca y soltar para elegir un pasillo. Desliza hacia abajo para volver. Arrastra sobre la escena para mirar. Toca el minimapa para ampliar el plano y vuelve a tocar para cerrarlo.
+
+Toca **Equipo** y elige la linterna, el sonido o el mapa. También puedes mantener pulsado **Equipo**, deslizar y soltar en una sección de la rueda. El centro cancela la selección.
 
 El mapa registra cada pasillo explorado. La primera escucha resta 15 puntos de cordura y abrir la caja resta 30. Entrar en un pasillo con la linterna apagada resta 20. Con la linterna encendida, el pasillo izquierdo resta 10. Por debajo del 50 % aparece una conexión falsa en ambas vistas.
 
 ## Jugar
 
-Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ para ver la niebla volumétrica. La imagen se renderiza a 480 × 270.
+Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ para ver la niebla volumétrica. La imagen se renderiza a 360 × 640, con altura adaptable.
 
 | Control | Acción |
 | --- | --- |
