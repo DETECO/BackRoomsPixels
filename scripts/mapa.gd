@@ -1,6 +1,7 @@
 extends Control
 
-const MINI_SIZE := Vector2(80,96)
+const HUD := preload("res://scripts/hud_tema.gd")
+const MINI_SIZES := [Vector2(92,124),Vector2(114,136),Vector2(88,117)]
 const MARGIN := 14.0
 const FOOTER_HEIGHT := 48.0
 const CLOSE_WIDTH := 112.0
@@ -24,6 +25,7 @@ var safe_bounds := Rect2()
 var left_handed := false
 var bpm := 66.0
 var pulse_phase := 0.0
+var noise := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -34,7 +36,8 @@ func layout_map(bounds: Rect2, use_left_hand: bool) -> void:
 	resize_map()
 
 func resize_map() -> void:
-	var mini := Rect2(Vector2(safe_bounds.end.x-MARGIN-MINI_SIZE.x,safe_bounds.position.y+MARGIN),MINI_SIZE)
+	var mini_size: Vector2 = MINI_SIZES[Ajustes.picture]
+	var mini := Rect2(Vector2(safe_bounds.end.x-MARGIN-mini_size.x,safe_bounds.position.y+MARGIN),mini_size)
 	var bounds := get_viewport_rect() if expanded else mini
 	position = bounds.position
 	size = bounds.size
@@ -155,47 +158,80 @@ func set_pulse(value: float, phase: float) -> void:
 	pulse_phase = phase
 	queue_redraw()
 
-func draw_pulse() -> void:
-	var base := size.y-12
+func draw_pulse(at: Vector2, width: int, accent: Color) -> void:
 	var trace := PackedVector2Array()
-	var activity := "Alto" if bpm >= 95 else "Calma"
-	for x in range(5,39):
-		var phase := fposmod((x-5)/33.0+(0.0 if Ajustes.reduced_motion else pulse_phase),1.0)
+	for x in width:
+		var phase := fposmod(x/float(width)+(0.0 if Ajustes.reduced_motion else pulse_phase),1.0)
 		var peak := exp(-pow((phase-.56)*17.0,2.0))*7.0
 		var dip := exp(-pow((phase-.65)*20.0,2.0))*3.4
-		trace.append(Vector2(x,base-peak+dip))
-	draw_polyline(trace,GOLD if bpm < 95 else WARNING,1.2)
-	label(Vector2(42,base+3),activity,9,INK)
+		trace.append(at+Vector2(x,-peak+dip))
+	draw_polyline(trace,accent if bpm < 95 else WARNING,1.2,true)
+
+func grid_rect(bounds: Rect2, gap: int) -> void:
+	for x in range(0,int(bounds.size.x),gap):
+		draw_line(bounds.position+Vector2(x,0),Vector2(bounds.position.x+x,bounds.end.y),Color("344038"))
+	for y in range(0,int(bounds.size.y),gap):
+		draw_line(bounds.position+Vector2(0,y),Vector2(bounds.end.x,bounds.position.y+y),Color("344038"))
+
+func draw_mini() -> void:
+	var style := Ajustes.picture
+	var accent: Color = HUD.ACCENT[style]
+	var ink: Color = HUD.INK[style]
+	var modern := style == HUD.MODERN
+	var field := Rect2(0,0,size.x,76 if modern else 72)
+	if modern:
+		var frame := HUD.chamfer(Rect2(Vector2.ZERO,size),7)
+		draw_colored_polygon(frame.slice(0,8),HUD.PAPER[style])
+		draw_polyline(frame,accent,1.5,true)
+		var degrees := posmod(roundi(rad_to_deg(-heading)),360)
+		var cardinal: String = ["N","E","S","O"][posmod(roundi(degrees/90.0),4)]
+		label(Vector2(size.x*.5-18,13),"%s %03d°" % [cardinal,degrees],10,ink)
+	else:
+		draw_rect(field,Color("131c14de"))
+		draw_rect(field,HUD.EDGE[style],false,1.2)
+	var grid := Rect2(4,16 if modern else 4,size.x-8,field.size.y-(17 if modern else 8))
+	grid_rect(grid,7)
+	draw_plan(grid.grow(-4))
+	var pulse_area := Rect2(0,field.end.y+3,size.x,21)
+	var noise_area := Rect2(0,pulse_area.end.y+3,size.x,size.y-pulse_area.end.y-3)
+	if not modern:
+		draw_rect(pulse_area,HUD.PAPER[style])
+		draw_rect(noise_area,HUD.PAPER[style])
+		if style == HUD.CLEAN:
+			draw_line(Vector2(1,size.y-1),Vector2(size.x-1,size.y-1),HUD.EDGE[style])
+	var trace_y := pulse_area.position.y+13
+	draw_pulse(Vector2(5,trace_y),29,accent)
+	var sanity_text := ("CORDURA " if modern else "")+"%d%%" % sanity
+	label(Vector2(38 if modern else size.x-34,trace_y+3),sanity_text,10,WARNING if distortion >= 0 else ink)
+	if modern:
+		draw_line(Vector2(7,noise_area.position.y),Vector2(size.x-7,noise_area.position.y),HUD.EDGE[style])
+	var meter_y := noise_area.get_center().y+5
+	label(Vector2(5,meter_y), "RUIDO",10,ink)
+	var lit := ceili(clampf(noise,0,1)*8.0)
+	for i in 8:
+		var bar_height := 4.0+i*.9
+		draw_rect(Rect2(size.x-44+i*5,meter_y-bar_height,3.5,bar_height),accent if i<lit else Color("77736a89"))
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),PAPER if expanded else Color("101915ed"))
-	var grid := 12 if expanded else 6
-	for x in range(0,int(size.x),grid):
-		draw_line(Vector2(x,0),Vector2(x,size.y),Color("253129"))
-	for y in range(0,int(size.y),grid):
-		draw_line(Vector2(0,y),Vector2(size.x,y),Color("253129"))
+	if not expanded:
+		draw_mini()
+		return
+	draw_rect(Rect2(Vector2.ZERO,size),PAPER)
+	grid_rect(Rect2(Vector2.ZERO,size),12)
 	var accent := WARNING if distortion >= 0 else GOLD
-	if expanded:
-		var header := safe_bounds.position+Vector2(MARGIN,31)
-		label(header,"NIVEL 0  /  MAPA",19,GOLD)
-		draw_line(header+Vector2(0,11),Vector2(safe_bounds.end.x-MARGIN,header.y+11),FADED)
-		var map_top := header.y+23
-		var map_bottom := minf(close_bounds().position.y-106,map_top+safe_bounds.size.x*1.21)
-		draw_plan(Rect2(Vector2(header.x,map_top),Vector2(safe_bounds.size.x-2*MARGIN,maxf(50,map_bottom-map_top))))
-		var stats := Vector2(header.x,map_bottom+19)
-		label(stats,"%d de %d zonas exploradas" % [visited.size(),PLAN.ROOMS.size()],14,INK)
-		label(stats+Vector2(0,21),"CORDURA   %d %%" % sanity,14,accent)
-		var width := safe_bounds.size.x-2*MARGIN
-		draw_rect(Rect2(stats+Vector2(0,29),Vector2(width,4)),Color("475340"))
-		draw_rect(Rect2(stats+Vector2(0,29),Vector2(width*sanity/100.0,4)),accent)
-		var note := "Recuerdos inestables" if distortion >= 0 else ("Caja abierta" if opened else "Caja cerrada")
-		label(stats+Vector2(0,52),note,12,FADED if distortion < 0 else WARNING)
-		footer_button(hand_bounds(),"Usar la derecha" if left_handed else "Usar la izquierda",false)
-		footer_button(close_bounds(),"Cerrar mapa",true)
-	else:
-		draw_plan(Rect2(4,3,size.x-8,size.y-50))
-		draw_rect(Rect2(0,size.y-46,size.x,46),PAPER)
-		label(Vector2(5,size.y-30),"Mapa +",9,INK)
-		label(Vector2(size.x-28,size.y-30),"%d%%" % sanity,9,accent)
-		draw_pulse()
-		draw_rect(Rect2(Vector2.ZERO,size),FADED,false,1)
+	var header := safe_bounds.position+Vector2(MARGIN,31)
+	label(header,"NIVEL 0  /  MAPA",19,GOLD)
+	draw_line(header+Vector2(0,11),Vector2(safe_bounds.end.x-MARGIN,header.y+11),FADED)
+	var map_top := header.y+23
+	var map_bottom := minf(close_bounds().position.y-106,map_top+safe_bounds.size.x*1.21)
+	draw_plan(Rect2(Vector2(header.x,map_top),Vector2(safe_bounds.size.x-2*MARGIN,maxf(50,map_bottom-map_top))))
+	var stats := Vector2(header.x,map_bottom+19)
+	label(stats,"%d de %d zonas exploradas" % [visited.size(),PLAN.ROOMS.size()],14,INK)
+	label(stats+Vector2(0,21),"CORDURA   %d %%" % sanity,14,accent)
+	var width := safe_bounds.size.x-2*MARGIN
+	draw_rect(Rect2(stats+Vector2(0,29),Vector2(width,4)),Color("475340"))
+	draw_rect(Rect2(stats+Vector2(0,29),Vector2(width*sanity/100.0,4)),accent)
+	var note := "Recuerdos inestables" if distortion >= 0 else ("Caja abierta" if opened else "Caja cerrada")
+	label(stats+Vector2(0,52),note,12,FADED if distortion < 0 else WARNING)
+	footer_button(hand_bounds(),"Usar la derecha" if left_handed else "Usar la izquierda",false)
+	footer_button(close_bounds(),"Cerrar mapa",true)

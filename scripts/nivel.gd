@@ -4,12 +4,14 @@ const ROOMS := preload("res://scripts/escenario.gd")
 const PLAN := preload("res://scripts/plano.gd")
 const Place = PLAN.Place
 const STEP_SOUND := preload("res://scripts/pasos.gd")
+const GAIT_KEYS := [KEY_C, KEY_V, KEY_B]
 const LOOK_SPEED := Vector2(2.15,1.45)
 const TRAJECTORY := preload("res://scripts/trayecto.gd")
 const SPEEDS := [3.0, 4.8, 1.55]
 const LOCAL_FLOOR := Rect2(-1.15,2.0,2.30,4.3)
 const CASE_ANGLE := Vector3(-.36,-.32,0)
 const CRATE_TARGET := AABB(Vector3(1.20,0,.10),Vector3(1.55,.79,1.02))
+const PHOTO_PEDESTAL := Rect2(PLAN.PHOTO.x-.26,PLAN.PHOTO.z-.28,.52,.46)
 const PHOTO_TARGET := AABB(PLAN.PHOTO-Vector3(.30,.21,.11),Vector3(.60,.42,.23))
 const FORWARD_OPTIONS := {
 	Place.CROSSING: {KEY_LEFT:Place.LEFT, KEY_UP:Place.CENTER, KEY_RIGHT:Place.RIGHT},
@@ -66,6 +68,10 @@ var travel_back := false
 var local_walk := false
 var stopped := false
 var gait := 0
+var joystick_heading := 0.0
+var joystick_active := false
+var joystick_velocity := 0.0
+var noise := 0.0
 var manual_look := 0.0
 var walk_turn := 0.0
 var local_candidate := Vector3.ZERO
@@ -85,6 +91,7 @@ func _ready() -> void:
 	build_case()
 	add_dust()
 	add_child(steps)
+	steps.contact.connect(player_step)
 	add_child(hum)
 	hum.stream = sound(60,true)
 	hum.bus = &"Ambiente"
@@ -215,6 +222,7 @@ func pulse_light() -> void:
 	listening = false
 
 func open_menu() -> void:
+	stop_joystick()
 	pulse_player.stop()
 	panel.hide()
 	chart.hide()
@@ -365,6 +373,7 @@ func travel(target: int, returning := false) -> void:
 	begin_route(route,false)
 
 func begin_route(route: PackedVector3Array, local: bool) -> void:
+	stop_joystick()
 	track.setup(route)
 	local_walk = local
 	walked = 0
@@ -447,6 +456,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	handle_key(event.keycode)
 
 func toggle_map() -> void:
+	stop_joystick()
 	chart.toggle()
 	panel.close_wheel()
 
@@ -455,6 +465,69 @@ func look(change: Vector2) -> void:
 	var pitch := clampf(camera.rotation.x-change.y,-1.2,1.2)
 	var yaw := wrapf(camera.rotation.y-change.x,-PI,PI)
 	camera.rotation = Vector3(pitch,yaw,0)
+
+func set_gait(value: int) -> void:
+	gait = value
+	panel.gait = gait
+	panel.queue_redraw()
+
+func player_step(damp: bool) -> void:
+	var stride_strength := 1.0 if moving else maxf(.25,joystick_velocity/SPEEDS[gait])
+	noise = maxf(noise,([.46,.83,.22][gait]+(.13 if damp else 0.0))*stride_strength)
+
+func stop_joystick() -> void:
+	joystick_active = false
+	joystick_velocity = 0.0
+
+func clear_of_obstacle(from: Vector2, to: Vector2, obstacle: Rect2) -> bool:
+	var box := obstacle.grow(.23)
+	var bounds := AABB(Vector3(box.position.x,-1,box.position.y),Vector3(box.size.x,2,box.size.y))
+	return bounds.intersects_segment(Vector3(from.x,0,from.y),Vector3(to.x,0,to.y)) == null
+
+func joystick_clear(from: Vector2, to: Vector2) -> bool:
+	var room := PLAN.Place.CROSSING if place == Place.CASE else place
+	if not Rect2(PLAN.ROOMS[room]).grow(-.23).has_point(to):
+		return false
+	for column: Vector2 in ROOMS.COLUMNS:
+		if not clear_of_obstacle(from,to,Rect2(column-Vector2(.39,.41),Vector2(.78,.82))):
+			return false
+	if room == Place.CROSSING and not clear_of_obstacle(from,to,Rect2(CRATE_TARGET.position.x,CRATE_TARGET.position.z,CRATE_TARGET.size.x,CRATE_TARGET.size.z)):
+		return false
+	return room != Place.ARCHIVE or clear_of_obstacle(from,to,PHOTO_PEDESTAL)
+
+func joystick_position(from: Vector2, desired: Vector2) -> Vector2:
+	# The stop stays reachable on a straight segment when joining the authored route.
+	var anchor := Vector2(PLAN.STOPS[place].x,PLAN.STOPS[place].z)
+	for at in [desired,Vector2(desired.x,from.y),Vector2(from.x,desired.y)]:
+		if joystick_clear(from,at) and joystick_clear(anchor,at):
+			return at
+	return from
+
+func advance_joystick(delta: float) -> void:
+	var axis := panel.stick.axis()
+	if axis.is_zero_approx():
+		stop_joystick()
+		return
+	if not joystick_active:
+		joystick_heading = camera.rotation.y
+		joystick_active = true
+		step_distance = 0.0
+		steps.begin_walk()
+	var direction_2d := axis.rotated(-joystick_heading)
+	joystick_velocity = move_toward(joystick_velocity,SPEEDS[gait]*axis.length(),8.0*delta)
+	var from := Vector2(camera.position.x,camera.position.z)
+	var at := joystick_position(from,from+direction_2d.normalized()*joystick_velocity*delta)
+	var distance := from.distance_to(at)
+	camera.position.x = at.x
+	camera.position.z = at.y
+	if not Ajustes.reduced_motion and manual_look <= 0:
+		var yaw := atan2(-direction_2d.x,-direction_2d.y)
+		camera.rotation.y = lerp_angle(camera.rotation.y,yaw,1-exp(-7.0*delta))
+		camera.rotation.x = lerpf(camera.rotation.x,0.0,1-exp(-5.0*delta))
+	joystick_velocity = distance/delta
+	if distance > 0:
+		step_distance += distance
+		steps.advance(step_distance,camera,1.0,gait)
 
 func handle_key(code: Key) -> void:
 	if menu.visible:
@@ -467,6 +540,9 @@ func handle_key(code: Key) -> void:
 	if code == KEY_I:
 		panel.toggle_scene_sheet()
 		return
+	if code in GAIT_KEYS:
+		set_gait(GAIT_KEYS.find(code))
+		return
 	match code:
 		KEY_SPACE:
 			if moving:
@@ -476,13 +552,15 @@ func handle_key(code: Key) -> void:
 				panel.queue_redraw()
 			return
 		KEY_R:
-			gait = (gait+1)%SPEEDS.size()
-			panel.gait = gait
-			panel.queue_redraw()
+			set_gait((gait+1)%SPEEDS.size())
 			return
 		KEY_Z:
 			if place == Place.CROSSING and (not moving or local_walk):
 				begin_route(PackedVector3Array([camera.position,local_candidate]),true)
+			return
+		KEY_O:
+			open_menu()
+			menu.show_settings()
 			return
 		KEY_P:
 			open_menu()
@@ -528,6 +606,7 @@ func handle_key(code: Key) -> void:
 			refresh()
 		elif code == KEY_2:
 			opened = true
+			noise = maxf(noise,.74)
 			chart.opened = true
 			chart.lose_sanity(30)
 			create_tween().tween_property(lid,"rotation:x",-1.32,.65)
@@ -538,12 +617,20 @@ func handle_key(code: Key) -> void:
 			refresh()
 
 func _process(delta: float) -> void:
-	if not menu.visible and not chart.expanded and not panel.radial and panel.stick.dragging:
-		look(panel.stick.look_input()*LOOK_SPEED*delta)
 	if not menu.visible and not chart.expanded:
 		manual_look = maxf(0,manual_look-delta)
+		var stick_held := panel.stick.visible and panel.stick.dragging
+		var tick := minf(delta,.10)
 		if moving:
-			advance_route(minf(delta,.10))
+			if stick_held:
+				look(panel.stick.axis()*LOOK_SPEED*tick)
+			advance_route(tick)
+		elif stick_held and tick > 0.0:
+			advance_joystick(tick)
+		else:
+			stop_joystick()
+		chart.noise = noise
+		noise = move_toward(noise,0.0,delta*.89)
 		update_pulse(delta)
 	chart.track(camera)
 	elapsed += delta
@@ -551,14 +638,12 @@ func _process(delta: float) -> void:
 	var dim := flicker > 7.76 and sin(elapsed*65.0) > 0.0
 	$Luz1.light_energy = .15 if dim else 1.7
 	$Panel1.visible = not dim
-	var bob := sin(step_distance*TAU/STEP_SOUND.STRIDE)*.012*(velocity/4.8)
+	var bob := sin(step_distance*TAU/STEP_SOUND.STRIDE)*.012*(maxf(velocity,joystick_velocity)/4.8)
 	camera.v_offset = lerpf(camera.v_offset,0.0 if Ajustes.reduced_motion else bob,1-exp(-10.0*delta))
-	if Ajustes.double_press and not menu.visible:
-		panel.queue_redraw()
 
 func update_pulse(delta: float) -> void:
 	alarm = move_toward(alarm,0.0,delta*.09)
-	var effort := velocity/4.8
+	var effort := maxf(velocity,joystick_velocity)/4.8
 	var target := 66.0 + effort*69.0 + (0.0 if torch.visible else 24.0) + alarm*25.0
 	pulse = lerpf(pulse,target,1-exp(-1.25*delta))
 	beat_phase += delta*pulse/60.0

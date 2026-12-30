@@ -1,21 +1,23 @@
 extends Control
 
-const CENTER := Vector2(36,36)
-const RANGE := 28.0
-const DEAD_ZONE := 5.0
+const HUD := preload("res://scripts/hud_tema.gd")
+const CENTER := Vector2(46,46)
+const RANGE := 29.0
+const DEAD_ZONE := 6.0
+
 var offset := Vector2.ZERO
 var dragging := false
 
 func _ready() -> void:
 	size = CENTER * 2
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Ajustes.picture_changed.connect(func(_style: int) -> void: queue_redraw())
 
-func look_input() -> Vector2:
+func axis() -> Vector2:
 	var distance := offset.length()
 	if distance <= DEAD_ZONE:
 		return Vector2.ZERO
-	var strength := (distance - DEAD_ZONE) / (RANGE - DEAD_ZONE)
-	return offset.normalized() * strength
+	return offset.normalized() * (distance-DEAD_ZONE)/(RANGE-DEAD_ZONE)
 
 func reset() -> void:
 	offset = Vector2.ZERO
@@ -24,25 +26,26 @@ func reset() -> void:
 
 func aim(point: Vector2) -> void:
 	dragging = true
-	offset = (point - position - CENTER).limit_length(RANGE)
+	offset = (point-position-CENTER).limit_length(RANGE)
 	queue_redraw()
 
 func _draw() -> void:
-	draw_circle(CENTER,35,Color("201b13da"))
-	draw_arc(CENTER,35,0,TAU,64,Color("dac792"),1)
-	var axis := look_input()
-	for i in 4:
-		var direction := Vector2.RIGHT.rotated(i*PI/2)
-		var tip := CENTER + direction * 31
-		var base := CENTER + direction * 24
-		var side := direction.orthogonal()*5
-		var color := Color("ffb738") if axis.dot(direction) > 0.2 else Color("fff0c7")
-		draw_colored_polygon(PackedVector2Array([tip,base+side,base-side]),color)
+	var style := Ajustes.picture
+	var accent: Color = HUD.ACCENT[style]
 	var knob := CENTER+offset
-	draw_circle(knob,11,Color("e3c377"))
-	draw_circle(knob,9,Color("382917"))
-	draw_set_transform(knob)
-	draw_arc(Vector2(0,5),9,PI*1.2,PI*1.8,12,Color("fff0c7"),1)
-	draw_arc(Vector2(0,-5),9,PI*0.2,PI*0.8,12,Color("fff0c7"),1)
-	draw_set_transform(Vector2.ZERO)
-	draw_circle(knob,3,Color("fff0c7"))
+	match style:
+		HUD.CLEAN:
+			for i in 4:
+				var angle := i*PI/2+.16
+				draw_arc(CENTER,39,angle,angle+PI/2-.32,22,accent,1.5,true)
+			draw_circle(knob,12,Color("c9bb99"),true,-1,true)
+			draw_circle(knob,12,HUD.INK[style],false,1.4,true)
+		HUD.MODERN, HUD.VHS:
+			var industrial := style == HUD.MODERN
+			draw_circle(CENTER,43,Color("12120ee0") if industrial else Color("24190865"),true,-1,true)
+			draw_circle(CENTER,43,HUD.EDGE[style] if industrial else Color("cb963d"),false,1.2,true)
+			for i in 4:
+				var direction := Vector2.RIGHT.rotated(i*PI/2)
+				draw_line(CENTER+direction*(34 if industrial else 35),CENTER+direction*41,accent,3 if industrial else 1.4,true)
+			draw_circle(knob,17 if industrial else 15,Color("39372c") if industrial else Color("987443ae"),true,-1,true)
+			draw_circle(knob,17 if industrial else 15,HUD.EDGE[style],false,1,true)
