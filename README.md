@@ -2,7 +2,13 @@
 
 [Jugar en el navegador](https://deteco.github.io/BackRoomsPixels/)
 
-Prototipo 0.3 de terror en primera persona. En el cruce del Nivel 0 hay tres pasillos y una caja cerrada. Escucha cómo responde la habitación.
+Prototipo de terror en primera persona. El Nivel 0 conecta el cruce y sus tres pasillos con una sala de pilares, una zona de moqueta húmeda, una galería y una sala al fondo.
+
+## Inicio y sonido
+
+Desde el menú puedes entrar al Nivel 0 o abrir **Ajustes**. Los controles de volumen general, pasos y ambiente se guardan por separado de la partida. Usa **Probar seca** y **Probar húmeda** para ajustar el nivel de las pisadas antes de entrar. En partida, **Menú** o **P** abren el menú con la opción de continuar.
+
+Las pisadas se sincronizan con la distancia recorrida durante cada desplazamiento. Cambian de textura al entrar en moqueta húmeda. La cruceta y los giros sobre el mismo sitio dejan oír el ambiente sin añadir pisadas.
 
 ## Mapa y controles táctiles
 
@@ -12,7 +18,7 @@ Toca **Mapa** junto a Equipo o en el minimapa. Usa **Cerrar mapa** para volver. 
 
 Toca **Equipo** y elige la linterna, el sonido o el mapa. También puedes mantener pulsado **Equipo**, deslizar y soltar en una sección de la rueda. El centro cancela la selección.
 
-El mapa registra cada pasillo explorado. La primera escucha resta 15 puntos de cordura y abrir la caja resta 30. Entrar en un pasillo con la linterna apagada resta 20. Con la linterna encendida, el pasillo izquierdo resta 10. Por debajo del 50 % aparece una conexión falsa en ambas vistas.
+El mapa registra las zonas exploradas. La primera escucha resta 15 puntos de cordura y abrir la caja resta 30. Entrar en una zona con la linterna apagada resta 20. Con la linterna encendida, el pasillo izquierdo resta 10. Por debajo del 50 % aparece una conexión falsa en ambas vistas.
 
 ## Jugar
 
@@ -28,8 +34,9 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | M | Activar o silenciar el sonido |
 | E | Acercarse a la caja desde el cruce |
 | 1 / 2 | Escuchar / abrir la caja |
+| P | Abrir el menú de pausa |
 
-La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. El cruce es fijo en esta versión. La generación procedural queda para una fase posterior.
+La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. La distribución del nivel está diseñada a mano.
 
 ## Exportar para la web
 

@@ -8,6 +8,9 @@ boot_splash/bg_color=Color(0.047059, 0.035294, 0.019608, 1)
 boot_splash/image="res://ui/arranque.png"
 boot_splash/fullsize=false
 
+[autoload]
+Ajustes="*res://scripts/ajustes.gd"
+
 [display]
 window/size/viewport_width=360
 window/size/viewport_height=640

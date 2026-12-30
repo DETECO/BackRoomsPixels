@@ -1,0 +1,38 @@
+extends Node
+
+signal hand_changed(left: bool)
+
+const FILE := "user://controles.cfg"
+const AUDIO_BUSES := [&"Master",&"Pasos",&"Ambiente"]
+const AUDIO_DEFAULTS := [1.0,1.0,.76]
+
+var left_handed := false
+var volumes: Array[float] = [1.0,1.0,.76]
+var config := ConfigFile.new()
+
+func _ready() -> void:
+	config.load(FILE)
+	left_handed = config.get_value("controles","mano_izquierda",false) == true
+	for index in AUDIO_BUSES.size():
+		var gain := float(config.get_value("audio",str(AUDIO_BUSES[index]),AUDIO_DEFAULTS[index]))
+		set_volume(index,gain)
+
+func set_volume(index: int, gain: float) -> void:
+	volumes[index] = clampf(gain,0,1)
+	var bus := AudioServer.get_bus_index(AUDIO_BUSES[index])
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus,linear_to_db(maxf(volumes[index],.0001)))
+
+func set_hand(left: bool) -> void:
+	if left_handed != left:
+		left_handed = left
+		save()
+		hand_changed.emit(left)
+
+func save() -> void:
+	config.set_value("controles","mano_izquierda",left_handed)
+	for i in AUDIO_BUSES.size():
+		config.set_value("audio",str(AUDIO_BUSES[i]),volumes[i])
+	var result := config.save(FILE)
+	if result != OK:
+		push_warning("No se pudieron guardar los ajustes: " + error_string(result))

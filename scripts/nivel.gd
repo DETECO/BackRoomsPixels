@@ -1,45 +1,89 @@
 extends Node3D
 
-enum Place { CROSSING, CASE, LEFT, CENTER, RIGHT }
-const START := Vector3(0, 1.5, 4.5)
-const ROUTES := {
-	Place.LEFT: "Las marcas terminan aquí. Alguien ha arrancado el papel.",
-	Place.CENTER: "La moqueta está empapada. El agua está tibia.",
-	Place.RIGHT: "El zumbido viene de detrás de la pared.",
+const PLAN := preload("res://scripts/plano.gd")
+const Place = PLAN.Place
+const STEP_SOUND := preload("res://scripts/pasos.gd")
+const LOOK_SPEED := Vector2(2.15,1.45)
+const WALK_SPEED := 3.0
+const CASE_ANGLE := Vector3(-.36,-.32,0)
+const FORWARD_OPTIONS := {
+	Place.CROSSING: {KEY_LEFT:Place.LEFT, KEY_UP:Place.CENTER, KEY_RIGHT:Place.RIGHT},
+	Place.LEFT: {KEY_UP:Place.PILLARS},
+	Place.CENTER: {KEY_UP:Place.WET},
+	Place.RIGHT: {KEY_UP:Place.GALLERY},
+	Place.PILLARS: {KEY_UP:Place.WET},
+	Place.WET: {KEY_LEFT:Place.PILLARS, KEY_UP:Place.FAR},
 }
+const CLUES := {
+	Place.CROSSING: "¿Qué camino eliges?",
+	Place.LEFT: "Las marcas siguen hasta una sala de pilares.",
+	Place.CENTER: "La moqueta está húmeda. Al fondo cambia el sonido.",
+	Place.RIGHT: "El zumbido viene de la galería.",
+	Place.PILLARS: "La luz apenas alcanza entre los pilares.",
+	Place.WET: "La moqueta cede bajo tus zapatos.",
+	Place.GALLERY: "El zumbido sale de un fluorescente de la galería.",
+	Place.FAR: "El zumbido queda atrás. La moqueta vuelve a estar seca.",
+}
+
 @onready var camera: Camera3D = $Camara
 @onready var torch: SpotLight3D = $Camara/Linterna
 
 var place := Place.CROSSING
+var history: Array[int] = []
 var moving := false
 var opened := false
 var listened := false
-var lid := Node3D.new()
-const CASE_ANGLE := Vector3(-0.36,-0.32,0)
-const LOOK_SPEED := Vector2(2.15,1.45)
-var elapsed := 0.0
 var listening := false
+var has_started := false
+var lid := Node3D.new()
 var chart := preload("res://scripts/mapa.gd").new()
 var panel := preload("res://scripts/panel.gd").new()
+var menu := preload("res://scripts/menu.gd").new()
+var steps := STEP_SOUND.new()
 var hum := AudioStreamPlayer.new()
+var gallery_hum := AudioStreamPlayer3D.new()
+var elapsed := 0.0
+var walk_points := PackedVector3Array()
+var walked := 0.0
+var walk_length := 0.0
 
 func _exit_tree() -> void:
 	hum.stop()
+	gallery_hum.stop()
+	if is_instance_valid($AmbienteSonoro):
+		$AmbienteSonoro.stop()
+	Input.emulate_mouse_from_touch = false
 
 func _ready() -> void:
 	build_case()
 	add_dust()
+	add_child(steps)
 	add_child(hum)
-	hum.stream = sound(60, true)
-	hum.volume_db = -31
+	hum.stream = sound(60,true)
+	hum.bus = &"Ambiente"
+	hum.volume_db = -29
 	hum.play()
+	gallery_hum.stream = hum.stream
+	gallery_hum.bus = &"Ambiente"
+	gallery_hum.position = Vector3(12.5,2.45,-9)
+	gallery_hum.pitch_scale = 1.025
+	gallery_hum.volume_db = -18
+	gallery_hum.max_distance = 10.0
+	add_child(gallery_hum)
+	gallery_hum.play()
 	add_child(chart)
 	panel.chart = chart
 	add_child(panel)
 	panel.chosen.connect(handle_key)
 	panel.look_dragged.connect(look)
 	refresh()
+	add_child(menu)
+	menu.play_requested.connect(resume)
+	menu.audition_requested.connect(steps.preview)
+	panel.safe_layout_changed.connect(menu.set_safe_bounds)
+	menu.set_safe_bounds(panel.safe_bounds)
 	chart.track(camera)
+	open_menu()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
 	var part := MeshInstance3D.new()
@@ -130,41 +174,75 @@ func pulse_light() -> void:
 		await get_tree().create_timer(0.13).timeout
 		if opened:
 			return
-		$Luz0.light_energy = 4.0
+		$Luz0.light_energy = 2.25
 		$Panel0.visible = true
 		await get_tree().create_timer(0.37).timeout
 	listening = false
 
-func refresh() -> void:
-	if place == Place.CROSSING:
-		panel.configure("¿Qué camino eliges?", [KEY_LEFT, KEY_UP, KEY_RIGHT], false)
-	elif place == Place.CASE and not opened:
-		var clue := "Dos golpes. La luz sigue el ritmo." if listened else "Algo se mueve dentro de la caja."
-		panel.configure(clue, [KEY_1, KEY_2, KEY_DOWN], true)
-	else:
-		var text := "Está vacía. Los golpes vienen del pasillo." if place == Place.CASE else str(ROUTES[place])
-		panel.configure(text, [KEY_DOWN], true)
+func open_menu() -> void:
+	panel.hide()
+	chart.hide()
+	menu.show_home(has_started)
 
-func travel(target: Place) -> void:
+func resume() -> void:
+	has_started = true
+	menu.resume_game()
+	refresh()
+	chart.show()
+
+func choices_here() -> Dictionary:
+	var available: Dictionary = FORWARD_OPTIONS.get(place,{})
+	if not history.is_empty() and available.values().has(history.back()):
+		available = available.duplicate()
+		available.erase(available.find_key(history.back()))
+	return available
+
+func refresh() -> void:
+	if place == Place.CASE:
+		if opened:
+			panel.configure("Está vacía. Los golpes vienen del pasillo.",[KEY_DOWN],true)
+		else:
+			var clue := "Dos golpes. La luz sigue el ritmo." if listened else "Algo se mueve dentro de la caja."
+			panel.configure(clue,[KEY_1,KEY_2,KEY_DOWN],true)
+		return
+	var available := choices_here()
+	var choices := available.keys()
+	var labels := {}
+	if place != Place.CROSSING:
+		for code in available:
+			labels[code] = PLAN.NAMES[available[code]]
+		choices.append(KEY_DOWN)
+	panel.configure(CLUES[place],choices,place != Place.CROSSING,labels)
+
+func travel(target: int, returning := false) -> void:
+	var route := PLAN.path_between(place,target)
+	if route.size() < 2:
+		return
+	if returning:
+		history.pop_back()
+	else:
+		history.append(place)
 	moving = true
 	panel.hide()
 	chart.hide()
-	var path := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	path.tween_property(camera, "rotation", Vector3.ZERO, 0.22)
+	walk_points = route
+	walk_points[0] = camera.position
+	walk_length = 0
+	walked = 0
+	for i in range(1,walk_points.size()):
+		walk_length += walk_points[i-1].distance_to(walk_points[i])
+	steps.begin_walk()
+	var angle := Vector3.ZERO
 	if target == Place.CASE:
-		path.tween_property(camera,"position",Vector3(1.36,1.25,2.35),0.95)
-		path.parallel().tween_property(camera,"rotation",CASE_ANGLE,0.95)
-	elif target == Place.CROSSING:
-		if place in ROUTES:
-			path.tween_property(camera,"position",Vector3(camera.position.x,1.5,2.4),1.2)
-		path.tween_property(camera,"position",START,0.85)
-	else:
-		var x := float(target - Place.CENTER) * 3.65
-		path.tween_property(camera,"position",Vector3(x,1.5,2.4),0.85)
-		path.tween_property(camera,"position",Vector3(x,1.5,-4),1.2)
+		angle = CASE_ANGLE
+	elif target == Place.GALLERY:
+		angle.y = -PI/2
+	var path := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	path.tween_property(camera,"rotation",angle,.24)
+	path.tween_method(walk_to,0.0,walk_length,walk_length/WALK_SPEED).set_trans(Tween.TRANS_LINEAR)
 	await path.finished
-	if target in ROUTES:
-		chart.visited[target - Place.LEFT] = true
+	if not returning and target != Place.CASE:
+		chart.discover(target)
 		if not torch.visible:
 			chart.lose_sanity(20)
 		elif target == Place.LEFT:
@@ -175,30 +253,48 @@ func travel(target: Place) -> void:
 	moving = false
 	refresh()
 
+func walk_to(distance: float) -> void:
+	walked = distance
+	var remaining := distance
+	for i in range(1,walk_points.size()):
+		var start := walk_points[i-1]
+		var finish := walk_points[i]
+		var segment := start.distance_to(finish)
+		if remaining <= segment or i == walk_points.size()-1:
+			camera.position = start.move_toward(finish,remaining)
+			break
+		remaining -= segment
+	steps.advance(distance,camera,walk_length-distance)
+
 func _unhandled_input(event: InputEvent) -> void:
-	if moving:
+	if moving or not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_TAB or (chart.expanded and event.keycode in [KEY_ESCAPE, KEY_X]):
-			toggle_map()
-			return
-		if panel.radial:
-			panel.close_wheel()
-			return
-		if not chart.expanded:
-			handle_key(event.keycode)
+	if menu.visible:
+		if event.keycode == KEY_ESCAPE:
+			if menu.settings.visible:
+				menu.back()
+			elif has_started:
+				resume()
+		return
+	if event.keycode == KEY_TAB or (chart.expanded and event.keycode in [KEY_ESCAPE,KEY_X]):
+		toggle_map()
+		return
+	if panel.radial:
+		panel.close_wheel()
+		return
+	handle_key(event.keycode)
 
 func toggle_map() -> void:
 	chart.toggle()
 	panel.close_wheel()
 
 func look(change: Vector2) -> void:
-	var pitch := clampf(camera.rotation.x - change.y, -1.2, 1.2)
-	var yaw := wrapf(camera.rotation.y - change.x, -PI, PI)
-	camera.rotation = Vector3(pitch, yaw, 0)
+	var pitch := clampf(camera.rotation.x-change.y,-1.2,1.2)
+	var yaw := wrapf(camera.rotation.y-change.x,-PI,PI)
+	camera.rotation = Vector3(pitch,yaw,0)
 
 func handle_key(code: Key) -> void:
-	if moving:
+	if moving or menu.visible:
 		return
 	if code == KEY_TAB:
 		toggle_map()
@@ -206,20 +302,27 @@ func handle_key(code: Key) -> void:
 	if chart.expanded:
 		return
 	match code:
+		KEY_P:
+			open_menu()
+			return
 		KEY_F:
 			torch.visible = not torch.visible
 			panel.light_on = torch.visible
+			return
 		KEY_M:
-			AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
+			AudioServer.set_bus_mute(0,not AudioServer.is_bus_mute(0))
+			return
 		KEY_DOWN, KEY_ESCAPE:
-			if place != Place.CROSSING:
-				travel(Place.CROSSING)
-	if place == Place.CROSSING:
-		match code:
-			KEY_LEFT: travel(Place.LEFT)
-			KEY_UP: travel(Place.CENTER)
-			KEY_RIGHT: travel(Place.RIGHT)
-			KEY_E: travel(Place.CASE)
+			if not history.is_empty():
+				travel(history.back(),true)
+			elif code == KEY_ESCAPE:
+				open_menu()
+			return
+	var available := choices_here()
+	if available.has(code):
+		travel(available[code])
+	elif place == Place.CROSSING and code == KEY_E:
+		travel(Place.CASE)
 	elif place == Place.CASE and not opened:
 		if code == KEY_1 and not listening:
 			knock()
@@ -232,20 +335,23 @@ func handle_key(code: Key) -> void:
 			opened = true
 			chart.opened = true
 			chart.lose_sanity(30)
-			create_tween().tween_property(lid,"rotation:x",-1.32,0.65)
+			create_tween().tween_property(lid,"rotation:x",-1.32,.65)
 			$Panel0.hide()
 			$Luz0.hide()
-			hum.volume_db = -42
+			hum.volume_db = -39
 			knock()
 			refresh()
 
 func _process(delta: float) -> void:
-	if not moving and not chart.expanded and not panel.radial and panel.stick.dragging:
-		look(panel.stick.look_input() * LOOK_SPEED * delta)
+	if not moving and not menu.visible and not chart.expanded and not panel.radial and panel.stick.dragging:
+		look(panel.stick.look_input()*LOOK_SPEED*delta)
 	chart.track(camera)
 	elapsed += delta
-	var flicker := fmod(elapsed, 8.0)
-	var dim := flicker > 7.76 and sin(elapsed * 65.0) > 0.0
-	$Luz1.light_energy = 0.15 if dim else 4.0
+	var flicker := fmod(elapsed,8.0)
+	var dim := flicker > 7.76 and sin(elapsed*65.0) > 0.0
+	$Luz1.light_energy = .15 if dim else 1.7
 	$Panel1.visible = not dim
-	camera.v_offset = sin(elapsed * 9.0) * 0.024 if moving else sin(elapsed * 1.7) * 0.008
+	if moving:
+		camera.v_offset = sin(walked*TAU/STEP_SOUND.STRIDE)*.022
+	else:
+		camera.v_offset = sin(elapsed*1.7)*.008

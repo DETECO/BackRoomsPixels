@@ -11,10 +11,11 @@ const INK := Color("d6d5ae")
 const GOLD := Color("ffca55")
 const FADED := Color("91a792")
 const WARNING := Color("ff825e")
-const ROUTE_X := [-3.65, 0.0, 3.65]
+const PLAN := preload("res://scripts/plano.gd")
+const WORLD_BOUNDS := Rect2(-15,-32,33,40)
 
 var expanded := false
-var visited := [false, false, false]
+var visited := {PLAN.Place.CROSSING: true}
 var sanity := 100
 var distortion := -1
 var player := Vector2.ZERO
@@ -84,79 +85,77 @@ func footer_button(bounds: Rect2, title: String, emphasized: bool) -> void:
 	var text_width := font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
 	label(Vector2(bounds.get_center().x-text_width/2,bounds.get_center().y+5),title,15)
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), PAPER if expanded else Color("101915ed"))
-	var grid := 12 if expanded else 6
-	for x in range(0, int(size.x), grid):
-		draw_line(Vector2(x,0), Vector2(x,size.y), Color("253129"))
-	for y in range(0, int(size.y), grid):
-		draw_line(Vector2(0,y), Vector2(size.x,y), Color("253129"))
+func discover(room: int) -> void:
+	if PLAN.ROOMS.has(room):
+		visited[room] = true
+		queue_redraw()
 
-	var scale_factor := clampf(minf((safe_bounds.size.y-236)/11.4,(safe_bounds.size.x-40)/10.4),10,25) if expanded else 4.3
-	var chart_top := safe_bounds.position.y + 62 + clampf((safe_bounds.size.y-640)*0.20,0,68)
-	var origin := Vector2(safe_bounds.get_center().x,chart_top+5.25*scale_factor) if expanded else Vector2(MINI_SIZE.x/2,23)
-	var width := scale_factor*1.4 if expanded else 8.0
-	var junction := origin + Vector2(0, 2.4) * scale_factor
-	var hall := Rect2(junction - Vector2(5.2, 1.7)*scale_factor, Vector2(10.4, 4.6)*scale_factor)
-	var fill := Color("425347")
-	draw_rect(hall, fill)
-	draw_rect(hall, INK, false, 1)
-	for i in 3:
-		var x: float = origin.x + ROUTE_X[i]*scale_factor
-		var end := origin.y - 4.8*scale_factor
-		if not visited[i]:
-			if distortion >= 0 and i in [distortion, distortion + 1]:
-				end = origin.y - 3.4 * scale_factor
-			else:
-				end = hall.position.y - scale_factor
-		var lane := Rect2(x - width/2, end, width, hall.position.y - end + 1)
-		draw_rect(lane, fill)
-		draw_rect(lane, INK, false, 1)
-		draw_line(Vector2(x-width/2+1,hall.position.y), Vector2(x+width/2-1,hall.position.y),fill,3)
-		if not visited[i]:
-			label(Vector2(x-3,end-3), "?", 11 if expanded else 9, GOLD)
-		elif expanded:
-			draw_string(ThemeDB.fallback_font, Vector2(x-28,end-6), ["Marcas","Agua","Luz fría"][i], HORIZONTAL_ALIGNMENT_CENTER, 56, 10, INK)
-
+func draw_plan(frame: Rect2) -> void:
+	var scale_factor := minf(frame.size.x/WORLD_BOUNDS.size.x,frame.size.y/WORLD_BOUNDS.size.y)
+	var origin := frame.get_center()-WORLD_BOUNDS.get_center()*scale_factor
+	var known := Color("495442")
+	var unknown := Color("222e25")
+	var outline := Color("576451")
+	for room: int in PLAN.ROOMS:
+		var footprint := Rect2(PLAN.ROOMS[room])
+		var rect := Rect2(origin+footprint.position*scale_factor,footprint.size*scale_factor)
+		var reached := visited.has(room)
+		draw_rect(rect,known if reached else unknown)
+		draw_rect(rect,INK if reached else outline,false,1)
+		if expanded:
+			var name: String = PLAN.NAMES[room] if reached else "?"
+			var font_size := 12 if reached and footprint.size.x > 5 else 9
+			var font := ThemeDB.fallback_font
+			if font.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x > rect.size.x-2:
+				font_size = 8
+			var width := font.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+			label(Vector2(rect.get_center().x-width/2,rect.get_center().y+font_size*.32),name,font_size,INK if reached else FADED)
+	var connector_known := visited.has(PLAN.Place.PILLARS) and visited.has(PLAN.Place.WET)
+	var passage := Rect2(PLAN.PASSAGE)
+	draw_rect(Rect2(origin+passage.position*scale_factor,passage.size*scale_factor),known if connector_known else unknown)
 	if distortion >= 0:
-		var start := origin + Vector2(ROUTE_X[distortion],-2.8)*scale_factor
-		var finish := start + Vector2(3.65,0)*scale_factor
-		draw_line(start, finish, INK, width*0.6)
-		draw_line(start, finish, fill, width*0.6-2)
-
-	var box := origin + Vector2(1.97,0.8)*scale_factor
-	var radius := 5 if expanded else 2
-	draw_rect(Rect2(box-Vector2.ONE*radius, Vector2.ONE*radius*2), GOLD, not opened)
-	var here := origin + player*scale_factor
+		var from := PLAN.STOPS[PLAN.Place.CENTER] as Vector3
+		var to := PLAN.STOPS[PLAN.Place.LEFT if distortion == 0 else PLAN.Place.RIGHT] as Vector3
+		draw_dashed_line(origin+Vector2(from.x,from.z)*scale_factor,
+			origin+Vector2(to.x,to.z)*scale_factor,WARNING,1.5,4.0)
+	var crate := origin+Vector2(1.97,.6)*scale_factor
+	var crate_size := 5.0 if expanded else 3.0
+	draw_rect(Rect2(crate-Vector2.ONE*crate_size/2,Vector2.ONE*crate_size),GOLD,not opened)
+	var at := origin+player*scale_factor
 	var arrow := PackedVector2Array()
-	for vertex in [Vector2(0,-1),Vector2(0.8,0.85),Vector2(0,0.55),Vector2(-0.8,0.85)]:
-		arrow.append(here + vertex.rotated(-heading)*(9 if expanded else 4))
-	draw_circle(here, 11 if expanded else 5, PAPER)
-	draw_colored_polygon(arrow, GOLD)
+	for vertex in [Vector2(0,-1),Vector2(.8,.85),Vector2(0,.55),Vector2(-.8,.85)]:
+		arrow.append(at+vertex.rotated(-heading)*(6.0 if expanded else 3.0))
+	draw_circle(at,7.5 if expanded else 4.0,PAPER)
+	draw_colored_polygon(arrow,GOLD)
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO,size),PAPER if expanded else Color("101915ed"))
+	var grid := 12 if expanded else 6
+	for x in range(0,int(size.x),grid):
+		draw_line(Vector2(x,0),Vector2(x,size.y),Color("253129"))
+	for y in range(0,int(size.y),grid):
+		draw_line(Vector2(0,y),Vector2(size.x,y),Color("253129"))
 	var accent := WARNING if distortion >= 0 else GOLD
 	if expanded:
-		var header := safe_bounds.position+Vector2(MARGIN,36)
-		draw_line(header+Vector2(0,16),Vector2(safe_bounds.end.x-MARGIN,header.y+16),FADED)
-		label(header,"NIVEL 0   /   MAPA",18,GOLD)
-		var stats_width := minf(260.0,safe_bounds.size.x-2*MARGIN)
-		var stats := Vector2(safe_bounds.get_center().x-stats_width/2,hall.end.y+29)
-		label(stats,"EXPLORACIÓN",14,FADED)
-		label(stats+Vector2(stats_width/2+6,0),"%d de 3 pasillos" % visited.count(true),16)
-		label(stats+Vector2(0,37),"CORDURA   %d %%" % sanity,15,accent)
-		draw_rect(Rect2(stats+Vector2(0,48),Vector2(stats_width,6)),fill)
-		draw_rect(Rect2(stats+Vector2(0,48),Vector2(stats_width*sanity/100.0,6)),accent)
-		if distortion >= 0:
-			label(stats+Vector2(0,77),"Recuerdos inestables",14,WARNING)
-		var legend := stats+Vector2(0,104)
-		label(legend+Vector2(21,0),"Posición",15)
-		draw_colored_polygon(PackedVector2Array([legend+Vector2(6,-11),legend,legend+Vector2(12,0)]),GOLD)
-		var case_legend := legend+Vector2(stats_width/2+6,-11)
-		draw_rect(Rect2(case_legend,Vector2(11,11)),GOLD,not opened)
-		label(case_legend+Vector2(20,11),"Caja abierta" if opened else "Caja",15)
+		var header := safe_bounds.position+Vector2(MARGIN,31)
+		label(header,"NIVEL 0  /  MAPA",19,GOLD)
+		draw_line(header+Vector2(0,11),Vector2(safe_bounds.end.x-MARGIN,header.y+11),FADED)
+		var map_top := header.y+23
+		var map_bottom := minf(close_bounds().position.y-106,map_top+safe_bounds.size.x*1.21)
+		draw_plan(Rect2(Vector2(header.x,map_top),Vector2(safe_bounds.size.x-2*MARGIN,maxf(50,map_bottom-map_top))))
+		var stats := Vector2(header.x,map_bottom+19)
+		label(stats,"%d de %d zonas exploradas" % [visited.size(),PLAN.ROOMS.size()],14,INK)
+		label(stats+Vector2(0,21),"CORDURA   %d %%" % sanity,14,accent)
+		var width := safe_bounds.size.x-2*MARGIN
+		draw_rect(Rect2(stats+Vector2(0,29),Vector2(width,4)),Color("475340"))
+		draw_rect(Rect2(stats+Vector2(0,29),Vector2(width*sanity/100.0,4)),accent)
+		var note := "Recuerdos inestables" if distortion >= 0 else ("Caja abierta" if opened else "Caja cerrada")
+		label(stats+Vector2(0,52),note,12,FADED if distortion < 0 else WARNING)
 		footer_button(hand_bounds(),"Usar la derecha" if left_handed else "Usar la izquierda",false)
 		footer_button(close_bounds(),"Cerrar mapa",true)
 	else:
+		draw_plan(Rect2(4,3,size.x-8,size.y-19))
 		draw_rect(Rect2(0,size.y-14,size.x,14),PAPER)
 		label(Vector2(5,size.y-4),"Mapa +",9,INK)
 		label(Vector2(size.x-28,size.y-4),"%d%%" % sanity,9,accent)
-		draw_rect(Rect2(Vector2.ZERO,size), FADED, false, 1)
+		draw_rect(Rect2(Vector2.ZERO,size),FADED,false,1)

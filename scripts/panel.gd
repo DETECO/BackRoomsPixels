@@ -2,6 +2,7 @@ extends Control
 
 signal chosen(code: Key)
 signal look_dragged(change: Vector2)
+signal safe_layout_changed(bounds: Rect2)
 
 enum Gesture { NONE, SCENE, STICK, DECISION, BUTTON, WHEEL }
 
@@ -18,7 +19,6 @@ const DOCK_BUTTON := Vector2(58,48)
 const SWIPE_DISTANCE := 14.0
 const MOUSE_POINTER := -1
 const NO_POINTER := -2
-const PREFERENCES := "user://controles.cfg"
 const TOOLS := [KEY_F, KEY_M, KEY_TAB]
 const DOCK := [KEY_Q, KEY_TAB, KEY_E]
 const NAMES := {
@@ -30,6 +30,7 @@ const NAMES := {
 var chart: CHART
 var at_crossing := false
 var options: Array = []
+var option_names := {}
 var prompt := ""
 var radial := false
 var left_handed := false
@@ -54,9 +55,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(stick)
-	var settings := ConfigFile.new()
-	if settings.load(PREFERENCES) == OK:
-		left_handed = settings.get_value("controles","mano_izquierda",false) == true
+	left_handed = Ajustes.left_handed
+	Ajustes.hand_changed.connect(update_hand)
 	get_window().focus_exited.connect(close_wheel)
 	get_window().focus_entered.connect(layout)
 	visibility_changed.connect(close_wheel)
@@ -84,6 +84,7 @@ func layout() -> void:
 	var x := safe_bounds.position.x + MARGIN if left_handed else safe_bounds.end.x - MARGIN - stick.size.x
 	stick.position = Vector2(x,dock_bottom() - stick.size.y)
 	chart.layout_map(safe_bounds,left_handed)
+	safe_layout_changed.emit(safe_bounds)
 	queue_redraw()
 
 func visible_safe_bounds() -> Rect2:
@@ -112,18 +113,14 @@ func visible_safe_bounds() -> Rect2:
 			return Rect2((area.position-frame.position)*scale,area.size*scale)
 	return bounds
 
-func set_left_handed(value: bool) -> void:
+func update_hand(value: bool) -> void:
 	left_handed = value
-	var settings := ConfigFile.new()
-	settings.set_value("controles","mano_izquierda",left_handed)
-	var error := settings.save(PREFERENCES)
-	if error != OK:
-		push_warning("No se pudo guardar la mano elegida: " + error_string(error))
 	layout()
 
-func configure(text: String, choices: Array, returning: bool) -> void:
+func configure(text: String, choices: Array, returning: bool, names := {}) -> void:
 	prompt = text
 	options = choices
+	option_names = names
 	at_crossing = not returning
 	close_wheel()
 	show()
@@ -163,6 +160,9 @@ func bottom_bounds(code: Key) -> Rect2:
 	var x := stick.position.x + stick.size.x + distance if left_handed else stick.position.x - distance - DOCK_BUTTON.x
 	return Rect2(Vector2(x,dock_bottom()-(stick.size.y+DOCK_BUTTON.y)/2),DOCK_BUTTON)
 
+func menu_bounds() -> Rect2:
+	return Rect2(safe_bounds.position+Vector2(90,MARGIN),Vector2(60,44))
+
 func wheel_center() -> Vector2:
 	var edge := safe_bounds.position.x + MARGIN + WHEEL_RADIUS if left_handed else safe_bounds.end.x - MARGIN - WHEEL_RADIUS
 	return Vector2(edge,dock_bottom() - WHEEL_RADIUS - 6)
@@ -175,6 +175,8 @@ func decision_at(point: Vector2) -> Key:
 
 func button_at(point: Vector2) -> Key:
 	if not chart.expanded:
+		if menu_bounds().has_point(point):
+			return KEY_P
 		for code in DOCK:
 			if (code != KEY_E or at_crossing) and bottom_bounds(code).has_point(point):
 				return code
@@ -296,7 +298,7 @@ func finish_pointer(point: Vector2) -> void:
 	focus = selection
 	sync_stick()
 	if code == KEY_H:
-		set_left_handed(not left_handed)
+		Ajustes.set_hand(not left_handed)
 	elif code != KEY_NONE:
 		chosen.emit(code)
 
@@ -402,7 +404,7 @@ func draw_button(code: Key, rect: Rect2) -> void:
 	var ink := DARK if selected else IVORY
 	draw_style_box(active_button if selected else idle_button,rect)
 	icon(code,rect.get_center()-Vector2(0,8),DARK if selected else Color("edcc86"))
-	caption(rect.get_center()+Vector2(0,13),NAMES[code],18,ink)
+	caption(rect.get_center()+Vector2(0,13),option_names.get(code,NAMES[code]),18,ink)
 
 func _draw() -> void:
 	if chart.expanded:
@@ -420,6 +422,8 @@ func _draw() -> void:
 	if radial:
 		draw_wheel()
 		return
+	draw_style_box(active_button if focus == KEY_P else idle_button,menu_bounds())
+	caption(menu_bounds().get_center(),"Menú",18,DARK if focus == KEY_P else IVORY)
 	var area := decisions_area()
 	var baseline := area.position.y - 9
 	if FONT.get_string_size(prompt,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x > area.size.x:

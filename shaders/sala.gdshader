@@ -1,13 +1,24 @@
 shader_type spatial;
+
 uniform int surface_kind;
 varying vec3 world;
+varying vec3 world_normal;
 
 float grain(vec2 p) {
-	return fract(52.982 * fract(dot(p, vec2(.06711,.005837))));
+	return fract(52.982 * fract(dot(p, vec2(.06711, .005837))));
+}
+
+float mottling(vec2 p) {
+	vec2 cell = floor(p);
+	vec2 f = smoothstep(vec2(0.), vec2(1.), fract(p));
+	float a = mix(grain(cell), grain(cell+vec2(1.,0.)), f.x);
+	float b = mix(grain(cell+vec2(0.,1.)), grain(cell+vec2(1.)), f.x);
+	return mix(a,b,f.y);
 }
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
+	world_normal = MODEL_NORMAL_MATRIX * NORMAL;
 }
 
 void fragment() {
@@ -15,33 +26,30 @@ void fragment() {
 	vec3 color;
 	ROUGHNESS = .91;
 	if (surface_kind == 0) {
-		uv = vec2(world.x + world.z, world.y);
-		vec2 p = floor(uv * 48.) / 48.;
-		float zig = abs(fract(p.x * 2.) - .5);
-		float band = step(.48, fract(p.y * 3. + zig));
-		color = mix(vec3(.84,.63,.22), vec3(.57,.38,.095), band);
-		color *= .58 + .42 * smoothstep(0., .36, min(world.y,3.-world.y));
-		// Four staggered cuts in the paper beside the dark passage.
-		if (world.z > -.01 && world.x < -1.5) {
-			float cut = p.x + 2.38 - (p.y-1.2)*.33;
-			float tip = abs(p.y-1.32) + abs(cut-.21)*.45;
-			if (cut > 0. && cut < .47 && tip < .48 && fract(cut*8.) < .54-tip) {
-				color *= .075;
+		uv = mix(vec2(world.z,world.y),world.xy,step(abs(world_normal.x),abs(world_normal.z)));
+		float paper = mottling(uv * 1.65) * .12 + mottling(uv * 17.) * .055;
+		float fiber = grain(floor(uv*70.)) * .065;
+		color = vec3(.66,.55,.294) * (.88 + paper + fiber);
+		color *= .84 + .16 * smoothstep(.05,.54,world.y);
+		if (world.y < .075) {
+			color = vec3(.30,.238,.115) * (.92 + fiber);
+		}
+		if (abs(world.x+3.94) < .15 && abs(world.z+6.) < .30) {
+			float mark = abs(world.z+6. + (world.y-1.3)*.19);
+			if (abs(world.y-1.3) < .30 && fract(mark*13.) < .14) {
+				color *= .67;
 			}
 		}
-		if (world.y < .135) {
-			color = vec3(.18,.093,.038) + .08 * step(.11,world.y);
-		}
 	} else if (surface_kind == 1) {
-		color = vec3(.34,.218,.102);
-		float wet = sin(uv.y*2.+sin(uv.x*4.)) + sin(uv.x*3.) + grain(floor(uv*32.));
-		if (wet > 1.1) {
-			ROUGHNESS = .18;
-			color *= .64;
-		}
+		color = vec3(.43,.36,.195) * (.83 + .22*mottling(uv*.68) + .11*grain(floor(uv*51.)));
+		vec2 damp_edge = min(uv - vec2(-2.,-24.),vec2(8.,-15.) - uv);
+		float damp = smoothstep(0.,1.25,min(damp_edge.x,damp_edge.y));
+		color *= mix(1.,.72 + .22*mottling(uv*2.9),damp);
+		ROUGHNESS = mix(.91,.69,damp);
 	} else {
-		vec2 tile = fract(uv * vec2(1.,1.5));
-		color = vec3(.55,.49,.35) * (.27 + .73 * step(.027,min(tile.x,tile.y)));
+		vec2 tile = abs(fract(uv / 1.16)-.5);
+		float seam = smoothstep(.475,.494,max(tile.x,tile.y));
+		color = vec3(.56,.51,.37) * (1. - .45*seam) * (.94 + .12*mottling(uv*1.4));
 	}
-	ALBEDO = color * (.65 + grain(floor(uv*54.))*.55 + grain(floor(uv*6.))*.18);
+	ALBEDO = color;
 }
