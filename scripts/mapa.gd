@@ -12,7 +12,6 @@ const GOLD := Color("ffca55")
 const FADED := Color("91a792")
 const WARNING := Color("ff825e")
 const PLAN := preload("res://scripts/plano.gd")
-const WORLD_BOUNDS := Rect2(-15,-32,33,40)
 
 var expanded := false
 var visited := {PLAN.Place.CROSSING: true}
@@ -91,12 +90,24 @@ func discover(room: int) -> void:
 		queue_redraw()
 
 func draw_plan(frame: Rect2) -> void:
-	var scale_factor := minf(frame.size.x/WORLD_BOUNDS.size.x,frame.size.y/WORLD_BOUNDS.size.y)
-	var origin := frame.get_center()-WORLD_BOUNDS.get_center()*scale_factor
+	var visible_rooms: Dictionary = {}
+	for room: int in PLAN.ROOMS:
+		if room <= PLAN.Place.FAR or visited.has(room):
+			visible_rooms[room] = true
+	for edge: Vector2i in PLAN.PATHS:
+		if visited.has(edge.x) and PLAN.ROOMS.has(edge.y):
+			visible_rooms[edge.y] = true
+		if visited.has(edge.y) and PLAN.ROOMS.has(edge.x):
+			visible_rooms[edge.x] = true
+	var world_bounds := Rect2(PLAN.ROOMS[PLAN.Place.CROSSING])
+	for room: int in visible_rooms:
+		world_bounds = world_bounds.merge(Rect2(PLAN.ROOMS[room]))
+	var scale_factor := minf(frame.size.x/world_bounds.size.x,frame.size.y/world_bounds.size.y)
+	var origin := frame.get_center()-world_bounds.get_center()*scale_factor
 	var known := Color("495442")
 	var unknown := Color("222e25")
 	var outline := Color("576451")
-	for room: int in PLAN.ROOMS:
+	for room: int in visible_rooms:
 		var footprint := Rect2(PLAN.ROOMS[room])
 		var rect := Rect2(origin+footprint.position*scale_factor,footprint.size*scale_factor)
 		var reached := visited.has(room)

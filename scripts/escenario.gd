@@ -12,6 +12,9 @@ const LIGHTS := [
 	Vector3(0,2.96,-16.7), Vector3(4.9,2.96,-18), Vector3(1.5,2.96,-23),
 	Vector3(11,2.96,-8), Vector3(15,2.96,-10.6), Vector3(16.2,2.96,-6.9),
 	Vector3(0,2.96,-26), Vector3(5,2.96,-29.3),
+	Vector3(0,2.96,-34), Vector3(0,2.96,-38.5), Vector3(0,2.96,-42),
+	Vector3(-6.5,2.96,-42), Vector3(-9,2.96,-44), Vector3(6.4,2.96,-41),
+	Vector3(10,2.96,-44), Vector3(-3,2.96,-49), Vector3(6,2.96,-48.7),
 ]
 const COLUMNS := [
 	Vector2(-3.1,.6), Vector2(3.1,.6), Vector2(-11.5,-15.2), Vector2(-12.6,-18.8),
@@ -24,6 +27,7 @@ var wallpaper: ShaderMaterial
 var carpet: ShaderMaterial
 var ceiling: ShaderMaterial
 var panel_mesh: BoxMesh
+var photograph := Node3D.new()
 
 func _ready() -> void:
 	wallpaper = surface(0)
@@ -50,6 +54,7 @@ func _ready() -> void:
 		block(Vector3(p.x,HEIGHT/2,p.y),Vector3(.78,HEIGHT,.82),wallpaper)
 	for p in LIGHTS:
 		fixture(p)
+	build_anomalies()
 
 func surface(kind: int) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
@@ -83,14 +88,14 @@ func wall_edge(first: int, last: int, edge: int, outward: int, along_x: bool) ->
 			block(at,dimensions,wallpaper)
 		start = unit+1
 
-func block(at: Vector3, dimensions: Vector3, material: Material) -> void:
+func block(at: Vector3, dimensions: Vector3, material: Material, parent: Node3D = null) -> void:
 	var node := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.material = material
 	box.size = dimensions
 	node.mesh = box
 	node.position = at
-	add_child(node)
+	(self if parent == null else parent).add_child(node)
 
 func fixture(at: Vector3) -> void:
 	var panel := MeshInstance3D.new()
@@ -103,3 +108,42 @@ func fixture(at: Vector3) -> void:
 	light.light_energy = 1.5
 	light.omni_range = 6.8
 	add_child(light)
+
+func build_anomalies() -> void:
+	var dark_wood := finish(Color("363020"))
+	var door := finish(Color("493c24"))
+	var brass := finish(Color("997843"))
+	for depth in [-32.8,-35.1,-37.4]:
+		for side in [-1,1]:
+			# The same closed door repeats along both sides.
+			if cells.has(Vector2i(-3 if side < 0 else 2,floori(depth))):
+				continue
+			block(Vector3(side*1.97,1.08,depth),Vector3(.09,2.16,.98),dark_wood)
+			block(Vector3(side*1.91,1.03,depth),Vector3(.05,2.03,.82),door)
+			block(Vector3(side*1.85,1.04,depth+.27),Vector3(.09,.07,.11),brass)
+	var chair := Vector3(-8.7,2.21,-40.3)
+	block(chair,Vector3(.64,.10,.60),dark_wood)
+	for x in [-.25,.25]:
+		for z in [-.23,.23]:
+			block(chair+Vector3(x,.40,z),Vector3(.073,.74,.073),dark_wood)
+	block(chair+Vector3(0,-.34,-.25),Vector3(.60,.65,.072),dark_wood)
+
+	var plinth := finish(Color("54503a"))
+	block(PLAN.PHOTO-Vector3(0,.61,.045),Vector3(.52,.86,.46),plinth)
+	add_child(photograph)
+	block(PLAN.PHOTO,Vector3(.44,.31,.06),brass,photograph)
+	block(PLAN.PHOTO+Vector3(0,0,.035),Vector3(.375,.244,.021),finish(Color("ded0a9")),photograph)
+	block(PLAN.PHOTO+Vector3(0,-.006,.052),Vector3(.15,.174,.014),finish(Color("514936")),photograph)
+	block(PLAN.PHOTO+Vector3(.017,.016,.062),Vector3(.072,.143,.013),finish(Color("211d15")),photograph)
+
+	var chalk := finish(Color("dad5ba"))
+	var shadow := finish(Color("1d1c16"))
+	for door_x in [2.9,6.0,9.1]:
+		block(Vector3(door_x,1.5,-53.90),Vector3(1.5,2.0,.08),chalk)
+		block(Vector3(door_x,1.5,-53.83),Vector3(1.24,1.76,.09),shadow)
+
+func finish(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = .88
+	return material

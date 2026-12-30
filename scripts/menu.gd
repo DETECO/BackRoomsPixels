@@ -10,6 +10,10 @@ const IVORY := Color("f4ead4")
 var margins := MarginContainer.new()
 var home := VBoxContainer.new()
 var settings := VBoxContainer.new()
+var picture_settings := VBoxContainer.new()
+var sound_settings := VBoxContainer.new()
+var picture_buttons: Array[Button] = []
+var confirmation := CheckButton.new()
 var enter := Button.new()
 var adjust := Button.new()
 var swap_hand := CheckButton.new()
@@ -80,16 +84,54 @@ func build_settings() -> void:
 	title.add_theme_font_size_override("font_size",39)
 	title.add_theme_color_override("font_color",AMBER)
 	settings.add_child(title)
-	for i in ["Volumen general","Pasos","Ambiente"].size():
+	var tabs := HBoxContainer.new()
+	var categories := ButtonGroup.new()
+	for name in ["Imagen y control","Sonido"]:
+		var tab := button(name,show_settings_section.bind(name == "Sonido"))
+		tab.toggle_mode = true
+		tab.button_group = categories
+		tab.set_pressed_no_signal(name != "Sonido")
+		tabs.add_child(tab)
+	settings.add_child(tabs)
+	settings.add_child(picture_settings)
+	settings.add_child(sound_settings)
+	build_picture_settings()
+	build_sound_settings()
+	sound_settings.hide()
+	settings.add_child(button("Volver",back))
+
+func build_picture_settings() -> void:
+	picture_settings.add_theme_constant_override("separation",7)
+	var group := ButtonGroup.new()
+	var names := ["VHS vintage","VHS moderno","Moderno nítido"]
+	for i in names.size():
+		var preset := button(names[i],Ajustes.set_picture.bind(i))
+		preset.toggle_mode = true
+		preset.button_group = group
+		picture_buttons.append(preset)
+		picture_settings.add_child(preset)
+	confirmation.text = "Confirmar con doble toque o clic"
+	confirmation.custom_minimum_size.y = 44
+	confirmation.toggled.connect(Ajustes.set_double_press)
+	picture_settings.add_child(confirmation)
+	swap_hand.text = "Mando para mano izquierda"
+	swap_hand.custom_minimum_size.y = 44
+	swap_hand.toggled.connect(Ajustes.set_hand)
+	picture_settings.add_child(swap_hand)
+
+func build_sound_settings() -> void:
+	sound_settings.add_theme_constant_override("separation",5)
+	var names := ["Volumen general","Pasos","Ambiente"]
+	for i in names.size():
 		var heading := HBoxContainer.new()
 		var label := Label.new()
-		label.text = ["Volumen general","Pasos","Ambiente"][i]
+		label.text = names[i]
 		heading.add_child(label)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var value := Label.new()
 		value_labels.append(value)
 		heading.add_child(value)
-		settings.add_child(heading)
+		sound_settings.add_child(heading)
 		var slider := HSlider.new()
 		slider.custom_minimum_size.y = 44
 		slider.max_value = 100
@@ -99,21 +141,16 @@ func build_settings() -> void:
 			if changed:
 				Ajustes.save())
 		sliders.append(slider)
-		settings.add_child(slider)
+		sound_settings.add_child(slider)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",8)
 	row.add_child(button("Probar seca",func() -> void: audition_requested.emit(false)))
 	row.add_child(button("Probar húmeda",func() -> void: audition_requested.emit(true)))
-	settings.add_child(row)
+	sound_settings.add_child(row)
 	enable_audio.text = "Sonido activado"
 	enable_audio.custom_minimum_size.y = 44
 	enable_audio.toggled.connect(func(active: bool) -> void: AudioServer.set_bus_mute(0,not active))
-	settings.add_child(enable_audio)
-	swap_hand.text = "Mando para mano izquierda"
-	swap_hand.custom_minimum_size.y = 44
-	swap_hand.toggled.connect(Ajustes.set_hand)
-	settings.add_child(swap_hand)
-	settings.add_child(button("Volver",back))
+	sound_settings.add_child(enable_audio)
 
 func button(text: String, action: Callable) -> Button:
 	var control := Button.new()
@@ -134,16 +171,26 @@ func show_home(in_progress: bool) -> void:
 	enter.grab_focus.call_deferred()
 
 func show_settings() -> void:
-	texture.gradient.set_color(0,Color(.049,.040,.025,.67))
-	texture.gradient.set_color(1,Color(.034,.027,.016,.99))
 	home.hide()
 	for i in sliders.size():
 		sliders[i].set_value_no_signal(Ajustes.volumes[i]*100.0)
 		value_labels[i].text = "%d %%" % roundi(sliders[i].value)
 	enable_audio.set_pressed_no_signal(not AudioServer.is_bus_mute(0))
 	swap_hand.set_pressed_no_signal(Ajustes.left_handed)
+	confirmation.set_pressed_no_signal(Ajustes.double_press)
+	picture_buttons[Ajustes.picture].set_pressed_no_signal(true)
 	settings.show()
-	sliders[0].grab_focus()
+	show_settings_section(sound_settings.visible)
+
+func show_settings_section(sound: bool) -> void:
+	sound_settings.visible = sound
+	picture_settings.visible = not sound
+	texture.gradient.set_color(0,Color(.049,.040,.025,.67 if sound else .10))
+	texture.gradient.set_color(1,Color(.034,.027,.016,.99))
+	if sound:
+		sliders[0].grab_focus()
+	else:
+		picture_buttons[Ajustes.picture].grab_focus()
 
 func back() -> void:
 	Ajustes.save()

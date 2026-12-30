@@ -17,6 +17,8 @@ const MARGIN := 14.0
 const GAP := 6.0
 const DOCK_BUTTON := Vector2(58,48)
 const SWIPE_DISTANCE := 14.0
+const SCENE_DRAG_DISTANCE := 8.0
+const DOUBLE_WINDOW := .76
 const MOUSE_POINTER := -1
 const NO_POINTER := -2
 const TOOLS := [KEY_F, KEY_M, KEY_TAB]
@@ -24,10 +26,11 @@ const DOCK := [KEY_Q, KEY_TAB, KEY_E]
 const NAMES := {
 	KEY_LEFT:"Izquierda", KEY_UP:"Frente", KEY_RIGHT:"Derecha",
 	KEY_1:"Escuchar", KEY_2:"Abrir", KEY_DOWN:"Alejarse",
-	KEY_E:"Caja", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido"
+	KEY_E:"Caja", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido", KEY_G:"Foto"
 }
 
 var chart: CHART
+var scene_action := Callable()
 var at_crossing := false
 var options: Array = []
 var option_names := {}
@@ -45,6 +48,9 @@ var origin := Vector2.ZERO
 var previous_point := Vector2.ZERO
 var moved := false
 var decision_swipe := false
+var pending := KEY_NONE
+var pending_mouse := false
+var confirmation_timer := Timer.new()
 var idle_button := make_button(Color("1e1a11de"),Color("b19a67ad"))
 var active_button := make_button(Color("edc36b"),Color("ffe3a8"))
 var web_canvas: JavaScriptObject
@@ -55,6 +61,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(stick)
+	confirmation_timer.one_shot = true
+	confirmation_timer.ignore_time_scale = true
+	confirmation_timer.timeout.connect(clear_confirmation)
+	add_child(confirmation_timer)
 	left_handed = Ajustes.left_handed
 	Ajustes.hand_changed.connect(update_hand)
 	get_window().focus_exited.connect(close_wheel)
@@ -128,8 +138,14 @@ func configure(text: String, choices: Array, returning: bool, names := {}) -> vo
 func close_wheel() -> void:
 	radial = false
 	focus = KEY_NONE
+	clear_confirmation()
 	reset_pointer()
 	sync_stick()
+
+func clear_confirmation() -> void:
+	pending = KEY_NONE
+	confirmation_timer.stop()
+	queue_redraw()
 
 func sync_stick() -> void:
 	stick.visible = not radial and not chart.expanded
@@ -233,6 +249,7 @@ func start_pointer(id: int, point: Vector2) -> void:
 		focus = wheel_choice(point)
 	elif stick.get_rect().has_point(point):
 		gesture = Gesture.STICK
+		clear_confirmation()
 		stick.aim(point)
 	elif decisions_area().has_point(point):
 		gesture = Gesture.DECISION
@@ -248,10 +265,15 @@ func move_pointer(point: Vector2) -> void:
 	var displacement := point - origin
 	var delta := point - previous_point
 	previous_point = point
-	moved = moved or displacement.length() >= SWIPE_DISTANCE
+	var threshold := SCENE_DRAG_DISTANCE if gesture == Gesture.SCENE else SWIPE_DISTANCE
+	if not moved and displacement.length() >= threshold:
+		moved = true
+		delta = displacement
+		clear_confirmation()
 	match gesture:
 		Gesture.SCENE:
-			look_dragged.emit(delta * 0.005)
+			if moved:
+				look_dragged.emit(delta * 0.005)
 		Gesture.STICK:
 			stick.aim(point)
 		Gesture.DECISION:
@@ -271,12 +293,17 @@ func move_pointer(point: Vector2) -> void:
 	queue_redraw()
 
 func finish_pointer(point: Vector2) -> void:
-	if not moved and gesture != Gesture.SCENE and point.distance_to(origin) >= SWIPE_DISTANCE:
+	var threshold := SCENE_DRAG_DISTANCE if gesture == Gesture.SCENE else SWIPE_DISTANCE
+	if not moved and point.distance_to(origin) >= threshold:
 		move_pointer(point)
+	var mouse := pointer == MOUSE_POINTER
 	var code := KEY_NONE
 	var selection := KEY_NONE
 	var open_wheel := false
 	match gesture:
+		Gesture.SCENE:
+			if not moved and scene_action.is_valid():
+				code = scene_action.call(point)
 		Gesture.DECISION:
 			var decision := decision_at(point)
 			if decision_swipe:
@@ -298,8 +325,21 @@ func finish_pointer(point: Vector2) -> void:
 	focus = selection
 	sync_stick()
 	if code == KEY_H:
+		clear_confirmation()
 		Ajustes.set_hand(not left_handed)
-	elif code != KEY_NONE:
+	else:
+		activate(code,mouse)
+
+func activate(code: Key, mouse: bool) -> void:
+	if Ajustes.double_press and code != KEY_NONE and (options.has(code) or code == KEY_E):
+		if pending != code or pending_mouse != mouse or confirmation_timer.is_stopped():
+			pending = code
+			pending_mouse = mouse
+			confirmation_timer.start(DOUBLE_WINDOW)
+			queue_redraw()
+			return
+	clear_confirmation()
+	if code != KEY_NONE:
 		chosen.emit(code)
 
 func _notification(what: int) -> void:
@@ -334,7 +374,7 @@ func icon(code: Key, at: Vector2, ink: Color) -> void:
 		KEY_DOWN:
 			draw_polyline(PackedVector2Array([Vector2(-4,-9), Vector2(-10,-3), Vector2(-4,3)]),ink,3)
 			draw_polyline(PackedVector2Array([Vector2(-10,-3), Vector2(5,-3), Vector2(9,1), Vector2(9,5), Vector2(5,9), Vector2(-2,9)]),ink,3)
-		KEY_E:
+		KEY_E, KEY_G:
 			draw_rect(Rect2(-12,-7,24,16),ink,false,2)
 			draw_line(Vector2(-12,-1),Vector2(12,-1),ink,2)
 			for x in [-8,5]:
@@ -400,7 +440,7 @@ func draw_wheel() -> void:
 		draw_line(center+Vector2(x,-6),center+Vector2(-x,6),AMBER,2)
 
 func draw_button(code: Key, rect: Rect2) -> void:
-	var selected := focus == code
+	var selected := focus == code or (focus == KEY_NONE and pending == code)
 	var ink := DARK if selected else IVORY
 	draw_style_box(active_button if selected else idle_button,rect)
 	icon(code,rect.get_center()-Vector2(0,8),DARK if selected else Color("edcc86"))
@@ -425,10 +465,13 @@ func _draw() -> void:
 	draw_style_box(active_button if focus == KEY_P else idle_button,menu_bounds())
 	caption(menu_bounds().get_center(),"Menú",18,DARK if focus == KEY_P else IVORY)
 	var area := decisions_area()
+	var message := prompt
+	if pending != KEY_NONE:
+		message = "Repite para confirmar  /  " + str(option_names.get(pending,NAMES.get(pending,"")))
 	var baseline := area.position.y - 9
-	if FONT.get_string_size(prompt,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x > area.size.x:
+	if FONT.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x > area.size.x:
 		baseline -= 19
-	draw_multiline_string(FONT,Vector2(area.position.x,baseline),prompt,HORIZONTAL_ALIGNMENT_LEFT,area.size.x,20,2,IVORY)
+	draw_multiline_string(FONT,Vector2(area.position.x,baseline),message,HORIZONTAL_ALIGNMENT_LEFT,area.size.x,20,2,IVORY)
 	for i in options.size():
 		draw_button(options[i],button_bounds(i))
 	for code in DOCK:

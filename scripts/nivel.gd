@@ -6,6 +6,8 @@ const STEP_SOUND := preload("res://scripts/pasos.gd")
 const LOOK_SPEED := Vector2(2.15,1.45)
 const WALK_SPEED := 3.0
 const CASE_ANGLE := Vector3(-.36,-.32,0)
+const CRATE_TARGET := AABB(Vector3(1.20,0,.10),Vector3(1.55,.79,1.02))
+const PHOTO_TARGET := AABB(PLAN.PHOTO-Vector3(.30,.21,.11),Vector3(.60,.42,.23))
 const FORWARD_OPTIONS := {
 	Place.CROSSING: {KEY_LEFT:Place.LEFT, KEY_UP:Place.CENTER, KEY_RIGHT:Place.RIGHT},
 	Place.LEFT: {KEY_UP:Place.PILLARS},
@@ -13,6 +15,9 @@ const FORWARD_OPTIONS := {
 	Place.RIGHT: {KEY_UP:Place.GALLERY},
 	Place.PILLARS: {KEY_UP:Place.WET},
 	Place.WET: {KEY_LEFT:Place.PILLARS, KEY_UP:Place.FAR},
+	Place.FAR: {KEY_UP:Place.REPEATED},
+	Place.REPEATED: {KEY_LEFT:Place.INVERTED, KEY_RIGHT:Place.ARCHIVE},
+	Place.ARCHIVE: {KEY_UP:Place.ECHO},
 }
 const CLUES := {
 	Place.CROSSING: "¿Qué camino eliges?",
@@ -23,6 +28,10 @@ const CLUES := {
 	Place.WET: "La moqueta cede bajo tus zapatos.",
 	Place.GALLERY: "El zumbido sale de un fluorescente de la galería.",
 	Place.FAR: "El zumbido queda atrás. La moqueta vuelve a estar seca.",
+	Place.REPEATED: "La misma puerta. La misma manilla. Otra vez.",
+	Place.INVERTED: "La silla está apoyada en el techo.",
+	Place.ARCHIVE: "Hay una fotografía sobre el pedestal.",
+	Place.ECHO: "El cruce se parece al primero. Antes solo había un pasillo al frente.",
 }
 
 @onready var camera: Camera3D = $Camara
@@ -33,6 +42,7 @@ var history: Array[int] = []
 var moving := false
 var opened := false
 var listened := false
+var photo_taken := false
 var listening := false
 var has_started := false
 var lid := Node3D.new()
@@ -73,6 +83,7 @@ func _ready() -> void:
 	gallery_hum.play()
 	add_child(chart)
 	panel.chart = chart
+	panel.scene_action = scene_action
 	add_child(panel)
 	panel.chosen.connect(handle_key)
 	panel.look_dragged.connect(look)
@@ -81,6 +92,8 @@ func _ready() -> void:
 	menu.play_requested.connect(resume)
 	menu.audition_requested.connect(steps.preview)
 	panel.safe_layout_changed.connect(menu.set_safe_bounds)
+	Ajustes.picture_changed.connect(apply_picture)
+	apply_picture(Ajustes.picture)
 	menu.set_safe_bounds(panel.safe_bounds)
 	chart.track(camera)
 	open_menu()
@@ -197,6 +210,36 @@ func choices_here() -> Dictionary:
 		available.erase(available.find_key(history.back()))
 	return available
 
+func apply_picture(style: int) -> void:
+	$Acabado.material.set_shader_parameter("style",style)
+
+func scene_action(point: Vector2) -> Key:
+	# Both VHS profiles crop the 3D view vertically before the HUD is drawn.
+	if Ajustes.picture != Ajustes.Picture.CLEAN:
+		var height := get_viewport().get_visible_rect().size.y
+		point.y = height*.5 + (point.y-height*.41)*.74
+	var origin := camera.project_ray_origin(point)
+	var direction := camera.project_ray_normal(point)
+	if place == Place.ARCHIVE and not photo_taken and PHOTO_TARGET.intersects_ray(origin,direction) != null:
+		return KEY_G
+	if (place == Place.CROSSING or place == Place.CASE) and CRATE_TARGET.intersects_ray(origin,direction) != null:
+		if place == Place.CROSSING:
+			return KEY_E
+		if not opened:
+			return KEY_2
+	if place != Place.CROSSING or direction.z >= -.01:
+		return KEY_NONE
+	var doorway := origin + direction * ((-.12-origin.z)/direction.z)
+	if doorway.y < .2 or doorway.y > 2.85:
+		return KEY_NONE
+	if absf(doorway.x) < 1.7:
+		return KEY_UP
+	if doorway.x > -7.6 and doorway.x < -4.4:
+		return KEY_LEFT
+	if doorway.x > 4.4 and doorway.x < 7.6:
+		return KEY_RIGHT
+	return KEY_NONE
+
 func refresh() -> void:
 	if place == Place.CASE:
 		if opened:
@@ -211,8 +254,13 @@ func refresh() -> void:
 	if place != Place.CROSSING:
 		for code in available:
 			labels[code] = PLAN.NAMES[available[code]]
+		if place == Place.ARCHIVE and not photo_taken:
+			choices.append(KEY_G)
 		choices.append(KEY_DOWN)
-	panel.configure(CLUES[place],choices,place != Place.CROSSING,labels)
+	var clue: String = CLUES[place]
+	if place == Place.ARCHIVE and photo_taken:
+		clue = "La foto muestra una puerta del cruce, vista desde este lado."
+	panel.configure(clue,choices,place != Place.CROSSING,labels)
 
 func travel(target: int, returning := false) -> void:
 	var route := PLAN.path_between(place,target)
@@ -237,6 +285,8 @@ func travel(target: int, returning := false) -> void:
 		angle = CASE_ANGLE
 	elif target == Place.GALLERY:
 		angle.y = -PI/2
+	elif target == Place.INVERTED:
+		angle = Vector3(.23,1.46,0)
 	var path := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	path.tween_property(camera,"rotation",angle,.24)
 	path.tween_method(walk_to,0.0,walk_length,walk_length/WALK_SPEED).set_trans(Tween.TRANS_LINEAR)
@@ -282,6 +332,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if panel.radial:
 		panel.close_wheel()
 		return
+	panel.clear_confirmation()
 	handle_key(event.keycode)
 
 func toggle_map() -> void:
@@ -323,6 +374,10 @@ func handle_key(code: Key) -> void:
 		travel(available[code])
 	elif place == Place.CROSSING and code == KEY_E:
 		travel(Place.CASE)
+	elif place == Place.ARCHIVE and code == KEY_G and not photo_taken:
+		photo_taken = true
+		$Salas.photograph.hide()
+		refresh()
 	elif place == Place.CASE and not opened:
 		if code == KEY_1 and not listening:
 			knock()

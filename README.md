@@ -2,17 +2,21 @@
 
 [Jugar en el navegador](https://deteco.github.io/BackRoomsPixels/)
 
-Prototipo de terror en primera persona. El Nivel 0 conecta el cruce y sus tres pasillos con una sala de pilares, una zona de moqueta húmeda, una galería y una sala al fondo.
+Prototipo de terror en primera persona. El Nivel 0 tiene doce zonas conectadas. Más allá de la sala del fondo aparecen pasillos repetidos, una sala invertida y un archivo con una fotografía que se puede recoger.
 
 ## Inicio y sonido
 
 Desde el menú puedes entrar al Nivel 0 o abrir **Ajustes**. Los controles de volumen general, pasos y ambiente se guardan por separado de la partida. Usa **Probar seca** y **Probar húmeda** para ajustar el nivel de las pisadas antes de entrar. En partida, **Menú** o **P** abren el menú con la opción de continuar.
 
+En **Ajustes → Imagen y control**, elige entre **VHS vintage**, **VHS moderno** y **Moderno nítido**. El estilo cambia en el momento y queda guardado.
+
 Las pisadas se sincronizan con la distancia recorrida durante cada desplazamiento. Cambian de textura al entrar en moqueta húmeda. La cruceta y los giros sobre el mismo sitio dejan oír el ambiente sin añadir pisadas.
 
 ## Mapa y controles táctiles
 
-Juega en vertical. Toca un camino o la caja en el panel inferior. También puedes deslizar sobre la fila de caminos para resaltar una opción y confirmarla con un toque aparte. Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. Toca **Alejarse** para volver al cruce.
+Juega en vertical. El primer toque o clic marca un camino, la caja o un objeto interactivo. Repite sobre el mismo objetivo para ejecutar la acción. Puedes desactivar la doble pulsación en **Imagen y control**. El menú, Equipo y Mapa se abren con un toque. Un deslizamiento sobre la fila resalta una opción y mantiene el gesto de confirmación elegido.
+
+Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. **Alejarse** vuelve a la zona anterior.
 
 Toca **Mapa** junto a Equipo o en el minimapa. Usa **Cerrar mapa** para volver. Desde el mapa puedes cambiar la mano dominante. El juego guarda la mano elegida y sitúa la cruceta, Equipo, Mapa y Caja en ese lado. Las direcciones de los caminos conservan su orden.
 
@@ -34,6 +38,7 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | M | Activar o silenciar el sonido |
 | E | Acercarse a la caja desde el cruce |
 | 1 / 2 | Escuchar / abrir la caja |
+| G | Recoger la fotografía en el archivo |
 | P | Abrir el menú de pausa |
 
 La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. La distribución del nivel está diseñada a mano.
