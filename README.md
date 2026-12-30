@@ -6,7 +6,7 @@ Prototipo 0.3 de terror en primera persona. En el cruce del Nivel 0 hay tres pas
 
 ## Mapa y controles táctiles
 
-Juega en vertical. Toca un camino o la caja en el panel inferior. También puedes deslizar la palanca y soltar para elegir un pasillo. Desliza hacia abajo para volver. Arrastra sobre la escena para mirar. Toca el minimapa para ampliar el plano y vuelve a tocar para cerrarlo.
+Juega en vertical. Toca un camino o la caja en el panel inferior. Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. Toca **Alejarse** para volver al cruce. Toca el minimapa para ampliar el plano y vuelve a tocar para cerrarlo.
 
 Toca **Equipo** y elige la linterna, el sonido o el mapa. También puedes mantener pulsado **Equipo**, deslizar y soltar en una sección de la rueda. El centro cancela la selección.
 

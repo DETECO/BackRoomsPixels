@@ -15,7 +15,8 @@ var moving := false
 var opened := false
 var listened := false
 var lid := Node3D.new()
-var view := Vector2.ZERO
+const CASE_ANGLE := Vector3(-0.36,-0.32,0)
+const LOOK_SPEED := Vector2(2.15,1.45)
 var elapsed := 0.0
 var listening := false
 var chart := preload("res://scripts/mapa.gd").new()
@@ -151,12 +152,11 @@ func travel(target: Place) -> void:
 	moving = true
 	panel.hide()
 	chart.hide()
-	view = Vector2.ZERO
 	var path := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	path.tween_property(camera, "rotation", Vector3.ZERO, 0.22)
 	if target == Place.CASE:
 		path.tween_property(camera,"position",Vector3(1.36,1.25,2.35),0.95)
-		path.parallel().tween_property(camera,"rotation",Vector3(-0.36,-0.32,0),0.95)
+		path.parallel().tween_property(camera,"rotation",CASE_ANGLE,0.95)
 	elif target == Place.CROSSING:
 		if place in ROUTES:
 			path.tween_property(camera,"position",Vector3(camera.position.x,1.5,2.4),1.2)
@@ -194,10 +194,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if chart.expanded or panel.radial:
 		return
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		view += event.relative * 0.005
-		view = view.clamp(Vector2(-1.3,-0.85), Vector2(1.3,0.85))
-		var base := Vector3(-0.36,-0.32,0) if place == Place.CASE else Vector3.ZERO
-		camera.rotation = base - Vector3(view.y,view.x,0)
+		look(event.relative * 0.005)
+
+func look(change: Vector2) -> void:
+	var pitch := clampf(camera.rotation.x - change.y, -1.2, 1.2)
+	var yaw := wrapf(camera.rotation.y - change.x, -PI, PI)
+	camera.rotation = Vector3(pitch, yaw, 0)
 
 func handle_key(code: Key) -> void:
 	if moving or chart.expanded:
@@ -239,6 +241,8 @@ func handle_key(code: Key) -> void:
 			refresh()
 
 func _process(delta: float) -> void:
+	if not moving and not chart.expanded and not panel.radial and panel.stick.dragging:
+		look(panel.stick.look_input() * LOOK_SPEED * delta)
 	chart.track(camera)
 	elapsed += delta
 	var flicker := fmod(elapsed, 8.0)

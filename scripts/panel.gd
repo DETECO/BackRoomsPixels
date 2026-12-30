@@ -5,12 +5,15 @@ const FONT := preload("res://ui/VT323.ttf")
 const IVORY := Color("fff1cd")
 const AMBER := Color("ffc042")
 const DARK := Color("160f06")
+const WHEEL_RADIUS := 104.0
+const CANCEL_RADIUS := 23.0
 const TOOLS := [KEY_F, KEY_M, KEY_TAB]
 const NAMES := {
 	KEY_LEFT:"Izquierda", KEY_UP:"Frente", KEY_RIGHT:"Derecha",
 	KEY_1:"Escuchar", KEY_2:"Abrir", KEY_DOWN:"Alejarse",
 	KEY_E:"Caja", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido"
 }
+var at_crossing := false
 var options: Array = []
 var prompt := ""
 var radial := false
@@ -22,7 +25,6 @@ var stick := preload("res://scripts/palanca.gd").new()
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(stick)
-	stick.chosen.connect(func(code): chosen.emit(code))
 	resized.connect(layout)
 	layout()
 
@@ -33,7 +35,7 @@ func layout() -> void:
 func configure(text: String, choices: Array, returning: bool) -> void:
 	prompt = text
 	options = choices
-	stick.returning = returning
+	at_crossing = not returning
 	close_wheel()
 	show()
 
@@ -46,7 +48,7 @@ func close_wheel() -> void:
 	queue_redraw()
 
 func wheel_center() -> Vector2:
-	return Vector2(180,size.y-170)
+	return Vector2(206,size.y-127)
 
 func button_bounds(i: int) -> Rect2:
 	var width := (340.0 / options.size()) - 7
@@ -60,13 +62,13 @@ func bottom_bounds(code: Key) -> Rect2:
 func hit(point: Vector2) -> Key:
 	if radial:
 		var delta := point - wheel_center()
-		if delta.length() < 26 or delta.length() > 145:
+		if delta.length() < CANCEL_RADIUS or delta.length() > WHEEL_RADIUS:
 			return KEY_NONE
 		return TOOLS[roundi(delta.angle_to(Vector2.UP)/(TAU/3.0)) % 3]
 	for i in options.size():
 		if button_bounds(i).has_point(point):
 			return options[i]
-	if not stick.returning and bottom_bounds(KEY_E).has_point(point):
+	if at_crossing and bottom_bounds(KEY_E).has_point(point):
 		return KEY_E
 	if bottom_bounds(KEY_Q).has_point(point):
 		return KEY_Q
@@ -177,23 +179,19 @@ func frame(rect: Rect2, selected: bool) -> void:
 
 func draw_wheel() -> void:
 	var center := wheel_center()
-	draw_rect(Rect2(Vector2.ZERO,size),Color("0504009a"))
-	draw_circle(center,144,Color("100e09f7"))
-	draw_arc(center,144,0,TAU,120,IVORY,1)
-	for i in 60:
-		var tick := Vector2.UP.rotated(i*TAU/60)
-		draw_line(center+tick*137,center+tick*(143 if i%5==0 else 140),IVORY)
+	draw_circle(center,WHEEL_RADIUS,Color("100e09a8"))
+	draw_arc(center,WHEEL_RADIUS,0,TAU,100,IVORY,1)
 	for i in 3:
 		var code: Key = TOOLS[i]
 		var angle := -PI/2 - i*TAU/3
 		var points := PackedVector2Array([center])
 		for step in range(-20,21):
-			points.append(center + Vector2.RIGHT.rotated(angle+step*PI/60)*132)
+			points.append(center + Vector2.RIGHT.rotated(angle+step*PI/60)*WHEEL_RADIUS)
 		var selected := focus == code
 		if selected:
-			draw_colored_polygon(points,AMBER)
-		draw_line(center,points[1],IVORY,2)
-		var pos := center + Vector2.RIGHT.rotated(angle)*81
+			draw_colored_polygon(points,Color("ffc042df"))
+		draw_line(center,points[1],IVORY,1)
+		var pos := center + Vector2.RIGHT.rotated(angle)*60
 		var ink := DARK if selected else IVORY
 		icon(code,pos-Vector2(0,11),ink)
 		var title: String = NAMES[code]
@@ -201,16 +199,16 @@ func draw_wheel() -> void:
 			title = "Apagar" if light_on else "Encender"
 		if code == KEY_M:
 			title = "Activar" if AudioServer.is_bus_mute(0) else "Silenciar"
-		caption(pos+Vector2(0,15),title,20,ink)
-	draw_arc(center,132,0,TAU,120,IVORY,2)
-	draw_circle(center,26,DARK)
-	draw_arc(center,26,0,TAU,40,IVORY,2)
+		caption(pos+Vector2(0,13),title,17,ink)
+	draw_circle(center,CANCEL_RADIUS,Color("100e09bb"))
+	draw_arc(center,CANCEL_RADIUS,0,TAU,40,IVORY,1)
 	for x in [-7,7]:
 		draw_line(center+Vector2(x,-7),center+Vector2(-x,7),IVORY,2)
 
 func _draw() -> void:
-	for i in 90:
-		draw_rect(Rect2(0,size.y-270+i*3,size.x,3),Color(0.035,0.024,0.01,smoothstep(0,55,i)*0.97))
+	if not radial:
+		for i in 90:
+			draw_rect(Rect2(0,size.y-270+i*3,size.x,3),Color(0.035,0.024,0.01,smoothstep(0,55,i)*0.97))
 	draw_rect(Rect2(12,14,75,27),Color("0d0907ce"))
 	draw_circle(Vector2(26,27),5,Color("ff4936"))
 	caption(Vector2(58,27),"REC",22,IVORY)
@@ -229,7 +227,7 @@ func _draw() -> void:
 		frame(rect,selected)
 		icon(code,rect.get_center()-Vector2(0,11),ink)
 		caption(rect.get_center()+Vector2(0,14),NAMES[code],21,ink)
-	if not stick.returning:
+	if at_crossing:
 		var box := bottom_bounds(KEY_E)
 		frame(box,focus == KEY_E)
 		var ink := DARK if focus == KEY_E else IVORY
