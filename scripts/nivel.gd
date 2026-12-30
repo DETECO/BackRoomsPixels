@@ -252,33 +252,52 @@ func walk_mark(code: Key, target: int) -> Vector3:
 			KEY_LEFT: return Vector3(-5.6,1.12,-.25)
 			KEY_UP: return Vector3(0,1.12,-.25)
 			KEY_RIGHT: return Vector3(5.6,1.12,-.25)
+	if place == Place.PILLARS:
+		# The two paths share their first corner. Mark each side of the junction.
+		if target == Place.LEFT:
+			return Vector3(-6.25,1.18,-15.75)
+		if target == Place.WET:
+			return Vector3(-6.25,1.18,-18.0)
 	var route := PLAN.path_between(place,target)
-	var tangent := (route[1]-route[0]).normalized()
-	return camera.position + Vector3(tangent.x,0,tangent.z)*2.15 + Vector3.DOWN*.25
+	var first := route[0]
+	var corner := route[1]
+	var horizontal := Vector2(corner.x-first.x,corner.z-first.z)
+	var at: Vector3
+	if route.size() > 2 and horizontal.length() < 1.15:
+		# Show the two openings beyond a short shared approach, inside their thresholds.
+		at = corner.move_toward(route[2],1.7)
+	else:
+		at = first.move_toward(corner,2.15)
+	at.y = 1.18
+	return at
+
+func scene_anchors() -> Dictionary:
+	var anchors := {}
+	var choices := choices_here()
+	for code in choices:
+		anchors[code] = walk_mark(code,choices[code])
+	if not history.is_empty():
+		anchors[KEY_DOWN] = walk_mark(KEY_DOWN,history.back())
+	if place == Place.CROSSING:
+		anchors[KEY_E] = Vector3(1.97,.83,.65)
+	elif place == Place.CASE and not opened:
+		anchors[KEY_1] = Vector3(1.61,.88,.71)
+		anchors[KEY_2] = Vector3(2.32,.82,.59)
+	elif place == Place.ARCHIVE and not photo_taken:
+		anchors[KEY_G] = PLAN.PHOTO + Vector3(.20,.19,.07)
+	return anchors
 
 func scene_marks() -> Dictionary:
 	var marks := {}
 	if moving or not Ajustes.double_press:
 		return marks
-	for code in choices_here():
-		marks[code] = walk_mark(code,choices_here()[code])
-	if not history.is_empty():
-		marks[KEY_DOWN] = walk_mark(KEY_DOWN,history.back())
-		if place == Place.CASE:
-			marks[KEY_DOWN] += Vector3(-.7,0,0)
-	if place == Place.CASE and not opened:
-		marks[KEY_1] = Vector3(1.67,.87,.70)
-	if place == Place.ARCHIVE and not photo_taken:
-		marks[KEY_G] = PLAN.PHOTO + Vector3(.32,.17,0)
-	for code in marks.keys():
-		if camera.is_position_behind(marks[code]):
-			marks.erase(code)
-		else:
-			var screen := screen_position(marks[code])
-			if panel.safe_bounds.grow(-25).has_point(screen) and screen.y > panel.safe_bounds.position.y+110 and screen.y < panel.decisions_area().position.y-24:
+	var anchors := scene_anchors()
+	for code in anchors:
+		var world: Vector3 = anchors[code]
+		if not camera.is_position_behind(world):
+			var screen := screen_position(world)
+			if panel.marker_area().has_point(screen):
 				marks[code] = screen
-			else:
-				marks.erase(code)
 	return marks
 
 func scene_action(point: Vector2) -> Key:

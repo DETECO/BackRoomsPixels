@@ -198,6 +198,12 @@ func wheel_center() -> Vector2:
 	var edge := safe_bounds.position.x + MARGIN + WHEEL_RADIUS if left_handed else safe_bounds.end.x - MARGIN - WHEEL_RADIUS
 	return Vector2(edge,dock_bottom() - WHEEL_RADIUS - 6)
 
+func marker_area() -> Rect2:
+	var top := safe_bounds.position.y+119
+	# Keep the entire touch target clear of the movement selector and the bottom HUD.
+	var bottom := movement_bounds(0).position.y-25
+	return Rect2(safe_bounds.position.x+25,top,maxf(0,safe_bounds.size.x-50),maxf(0,bottom-top))
+
 func decision_at(point: Vector2) -> Key:
 	for i in options.size():
 		if button_bounds(i).has_point(point):
@@ -491,10 +497,9 @@ func _draw() -> void:
 	var marks: Dictionary = scene_marks.call() if scene_marks.is_valid() else {}
 	for code in marks:
 		var at: Vector2 = marks[code]
-		if safe_bounds.grow(-25).has_point(at) and at.y > safe_bounds.position.y+110 and at.y < decisions_area().position.y-24:
-			draw_circle(at,11,Color("14110dd4"))
-			draw_arc(at,10,0,TAU,24,AMBER if pending == code else IVORY,2.0)
-			caption(at+Vector2(0,-19),option_names.get(code,NAMES[code]),17,IVORY)
+		draw_circle(at,11,Color("14110dd4"))
+		draw_arc(at,10,0,TAU,24,AMBER if pending == code else IVORY,2.0)
+		caption(at+Vector2(0,-19),option_names.get(code,NAMES[code]),17,IVORY)
 	var motion_labels := [["Caminar","Correr","Sigilo"][gait],"Seguir" if stopped else "Parar","Regresar"]
 	for index in (3 if in_travel else 1):
 		var box := movement_bounds(index)
