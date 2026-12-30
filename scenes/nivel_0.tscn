@@ -1,0 +1,110 @@
+[gd_scene format=3]
+
+[sub_resource type="Environment" id="Atmosphere"]
+background_mode = 1
+background_color = Color(0.035, 0.025, 0.01, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.28, 0.22, 0.12, 1)
+fog_enabled = true
+fog_light_color = Color(0.3, 0.22, 0.08, 1)
+fog_density = 0.035
+
+[sub_resource type="StandardMaterial3D" id="Wallpaper"]
+albedo_color = Color(0.85, 0.66, 0.25, 1)
+
+[sub_resource type="BoxMesh" id="Wall"]
+material = SubResource("Wallpaper")
+size = Vector3(1, 3, 20)
+
+[sub_resource type="StandardMaterial3D" id="Carpet"]
+albedo_color = Color(0.39, 0.31, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="Floor"]
+material = SubResource("Carpet")
+size = Vector3(14, 0.1, 26)
+
+[sub_resource type="StandardMaterial3D" id="Tube"]
+emission_enabled = true
+emission = Color(1, 0.93, 0.68, 1)
+emission_energy_multiplier = 3.0
+
+[sub_resource type="BoxMesh" id="Panel"]
+material = SubResource("Tube")
+size = Vector3(1.6, 0.05, 0.6)
+
+[node name="Nivel0" type="Node3D"]
+
+[node name="Ambiente" type="WorldEnvironment" parent="."]
+environment = SubResource("Atmosphere")
+
+[node name="Camara" type="Camera3D" parent="."]
+position = Vector3(0, 1.5, 4.5)
+current = true
+
+[node name="Suelo" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.05, -7)
+mesh = SubResource("Floor")
+
+[node name="Techo" type="MeshInstance3D" parent="."]
+position = Vector3(0, 3.05, -7)
+mesh = SubResource("Floor")
+
+[node name="Pared0" type="MeshInstance3D" parent="."]
+position = Vector3(-6, 1.5, -10)
+mesh = SubResource("Wall")
+
+[node name="Pared1" type="MeshInstance3D" parent="."]
+position = Vector3(-2, 1.5, -10)
+mesh = SubResource("Wall")
+
+[node name="Pared2" type="MeshInstance3D" parent="."]
+position = Vector3(2, 1.5, -10)
+mesh = SubResource("Wall")
+
+[node name="Pared3" type="MeshInstance3D" parent="."]
+position = Vector3(6, 1.5, -10)
+mesh = SubResource("Wall")
+
+[node name="Panel0" type="MeshInstance3D" parent="."]
+position = Vector3(0, 2.96, 1)
+mesh = SubResource("Panel")
+
+[node name="Luz0" type="OmniLight3D" parent="."]
+position = Vector3(0, 2.6, 1)
+light_color = Color(1, 0.83, 0.47, 1)
+light_energy = 4.0
+omni_range = 6.0
+shadow_enabled = true
+
+[node name="Panel1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 2.96, -5)
+mesh = SubResource("Panel")
+
+[node name="Luz1" type="OmniLight3D" parent="."]
+position = Vector3(0, 2.6, -5)
+light_color = Color(1, 0.8, 0.4, 1)
+light_energy = 4.0
+omni_range = 6.0
+shadow_enabled = true
+
+[node name="Panel2" type="MeshInstance3D" parent="."]
+position = Vector3(0, 2.96, -12)
+mesh = SubResource("Panel")
+
+[node name="Luz2" type="OmniLight3D" parent="."]
+position = Vector3(0, 2.6, -12)
+light_color = Color(1, 0.75, 0.4, 1)
+light_energy = 4.0
+omni_range = 6.0
+shadow_enabled = true
+
+[node name="Panel3" type="MeshInstance3D" parent="."]
+position = Vector3(4, 2.96, -5)
+mesh = SubResource("Panel")
+
+[node name="Luz3" type="OmniLight3D" parent="."]
+position = Vector3(4, 2.6, -5)
+light_color = Color(0.15, 0.85, 0.74, 1)
+light_energy = 4.0
+omni_range = 6.0
+shadow_enabled = true
