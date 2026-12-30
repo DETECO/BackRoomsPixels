@@ -1,5 +1,6 @@
 extends Node3D
 
+const ROOMS := preload("res://scripts/escenario.gd")
 const PLAN := preload("res://scripts/plano.gd")
 const Place = PLAN.Place
 const STEP_SOUND := preload("res://scripts/pasos.gd")
@@ -101,7 +102,6 @@ func _ready() -> void:
 	panel.chart = chart
 	panel.scene_action = scene_action
 	panel.scene_identity = action_identity
-	panel.scene_marks = scene_marks
 	add_child(panel)
 	panel.chosen.connect(handle_key)
 	panel.look_dragged.connect(look)
@@ -239,14 +239,7 @@ func choices_here() -> Dictionary:
 func apply_picture(style: int) -> void:
 	$Acabado.material.set_shader_parameter("style",style)
 
-func screen_position(at: Vector3) -> Vector2:
-	var point := camera.unproject_position(at)
-	if Ajustes.picture != Ajustes.Picture.CLEAN:
-		var height := get_viewport().get_visible_rect().size.y
-		point.y = (point.y-height*.5)/.74 + height*.41
-	return point
-
-func walk_mark(code: Key, target: int) -> Vector3:
+func route_opening(code: Key, target: int) -> Vector3:
 	if place == Place.CROSSING:
 		match code:
 			KEY_LEFT: return Vector3(-5.6,1.12,-.25)
@@ -271,73 +264,69 @@ func walk_mark(code: Key, target: int) -> Vector3:
 	at.y = 1.18
 	return at
 
-func scene_anchors() -> Dictionary:
-	var anchors := {}
-	var choices := choices_here()
-	for code in choices:
-		anchors[code] = walk_mark(code,choices[code])
-	if not history.is_empty():
-		anchors[KEY_DOWN] = walk_mark(KEY_DOWN,history.back())
+func route_target(code: Key, target: int) -> AABB:
+	var at := route_opening(code,target)
 	if place == Place.CROSSING:
-		anchors[KEY_E] = Vector3(1.97,.83,.65)
-	elif place == Place.CASE and not opened:
-		anchors[KEY_1] = Vector3(1.61,.88,.71)
-		anchors[KEY_2] = Vector3(2.32,.82,.59)
-	elif place == Place.ARCHIVE and not photo_taken:
-		anchors[KEY_G] = PLAN.PHOTO + Vector3(.20,.19,.07)
-	return anchors
+		var edge := -7.6 if code == KEY_LEFT else (4.4 if code == KEY_RIGHT else -1.7)
+		return AABB(Vector3(edge,.20,-.31),Vector3(3.2,2.65,.22))
+	var path := PLAN.path_between(place,target)
+	var approach := path[1] - path[0]
+	if path.size() > 2 and approach.length() < 1.15:
+		approach = path[2] - path[1]
+	var footprint := Vector2(.35,1.9) if absf(approach.x) > absf(approach.z) else Vector2(1.9,.35)
+	return AABB(Vector3(at.x-footprint.x/2,.20,at.z-footprint.y/2),Vector3(footprint.x,2.60,footprint.y))
 
-func scene_marks() -> Dictionary:
-	var marks := {}
-	if moving or not Ajustes.double_press:
-		return marks
-	var anchors := scene_anchors()
-	for code in anchors:
-		var world: Vector3 = anchors[code]
-		if not camera.is_position_behind(world):
-			var screen := screen_position(world)
-			if panel.marker_area().has_point(screen):
-				marks[code] = screen
-	return marks
+func target_visible(origin: Vector3, hit: Vector3) -> bool:
+	for column: Vector2 in ROOMS.COLUMNS:
+		var bounds := AABB(Vector3(column.x-.39,0,column.y-.41),Vector3(.78,ROOMS.HEIGHT,.82))
+		if bounds.intersects_segment(origin,hit) != null:
+			return false
+	var distance := origin.distance_to(hit)
+	for i in range(1,ceili(distance/.16)):
+		var at := origin.move_toward(hit,i*.16)
+		if not $Salas.cells.has(Vector2i(floori(at.x),floori(at.z))):
+			return false
+	return $Salas.cells.has(Vector2i(floori(hit.x),floori(hit.z)))
 
 func scene_action(point: Vector2) -> Key:
-	var marks := scene_marks()
-	var selected := KEY_NONE
-	var nearest := 25.0
-	for code in marks:
-		var distance: float = point.distance_to(marks[code])
-		if distance < nearest:
-			nearest = distance
-			selected = code
-	if selected != KEY_NONE:
-		return selected
-	if moving and not local_walk:
+	if not Ajustes.double_press or (moving and not local_walk):
 		return KEY_NONE
 	if Ajustes.picture != Ajustes.Picture.CLEAN:
 		var height := get_viewport().get_visible_rect().size.y
 		point.y = height*.5 + (point.y-height*.41)*.74
 	var origin := camera.project_ray_origin(point)
 	var ray := camera.project_ray_normal(point)
-	if place == Place.ARCHIVE and not photo_taken and PHOTO_TARGET.intersects_ray(origin,ray) != null:
-		return KEY_G
-	if (place == Place.CROSSING or place == Place.CASE) and CRATE_TARGET.intersects_ray(origin,ray) != null:
-		return KEY_E if place == Place.CROSSING else (KEY_NONE if opened else KEY_2)
-	if place == Place.CROSSING:
-		if ray.y < -.01:
-			var floor_hit := origin + ray * (-origin.y/ray.y)
-			var point_on_floor := Vector2(floor_hit.x,floor_hit.z).snapped(Vector2(.4,.4))
-			if LOCAL_FLOOR.has_point(point_on_floor) and camera.position.distance_to(Vector3(point_on_floor.x,1.5,point_on_floor.y)) > .50:
-				local_candidate = Vector3(point_on_floor.x,1.5,point_on_floor.y)
-				return KEY_Z
-		if not moving and ray.z < -.01:
-			var doorway := origin + ray * ((-.12-origin.z)/ray.z)
-			if doorway.y >= .2 and doorway.y <= 2.85:
-				if absf(doorway.x) < 1.7:
-					return KEY_UP
-				if doorway.x > -7.6 and doorway.x < -4.4:
-					return KEY_LEFT
-				if doorway.x > 4.4 and doorway.x < 7.6:
-					return KEY_RIGHT
+	var targets := {}
+	if not moving:
+		var available := choices_here()
+		for code in available:
+			targets[code] = route_target(code,available[code])
+		if not history.is_empty():
+			targets[KEY_DOWN] = route_target(KEY_DOWN,history.back())
+		if place == Place.ARCHIVE and not photo_taken:
+			targets[KEY_G] = PHOTO_TARGET
+		if place == Place.CROSSING or place == Place.CASE:
+			targets[KEY_E if place == Place.CROSSING else (KEY_NONE if opened else KEY_2)] = CRATE_TARGET
+	var selected := KEY_NONE
+	var nearest := INF
+	for code in targets:
+		var hit: Variant = targets[code].intersects_ray(origin,ray)
+		if hit == null:
+			continue
+		var distance := origin.distance_squared_to(hit)
+		if distance < nearest and target_visible(origin,hit):
+			selected = code
+			nearest = distance
+	# An opened crate still occludes the floor beneath it.
+	if nearest < INF:
+		return selected
+	if place == Place.CROSSING and ray.y < -.01:
+		var floor_hit := origin + ray * (-origin.y/ray.y)
+		var point_on_floor := Vector2(floor_hit.x,floor_hit.z).snapped(Vector2(.4,.4))
+		var target := Vector3(point_on_floor.x,1.5,point_on_floor.y)
+		if LOCAL_FLOOR.has_point(point_on_floor) and camera.position.distance_to(target) > .50 and target_visible(origin,floor_hit):
+			local_candidate = target
+			return KEY_Z
 	return KEY_NONE
 
 func action_identity(code: Key) -> Variant:
@@ -474,6 +463,9 @@ func handle_key(code: Key) -> void:
 		toggle_map()
 		return
 	if chart.expanded:
+		return
+	if code == KEY_I:
+		panel.toggle_scene_sheet()
 		return
 	match code:
 		KEY_SPACE:

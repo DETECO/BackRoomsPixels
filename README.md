@@ -20,9 +20,9 @@ Juega en vertical. El primer toque o clic marca un camino, la caja o un objeto i
 
 Usa la cruceta para mirar en cualquier dirección. Cuanto más lejos del centro mantengas el pulgar, más rápido gira la cámara. Al soltar se conserva la vista. También puedes arrastrar sobre la escena. **Alejarse** vuelve a la zona anterior.
 
-Con doble toque, los indicadores sobre la escena permiten elegir rutas y el regreso. En el cruce se puede apuntar al suelo del área central para hacer un desplazamiento corto. **Caminar**, **Correr** y **Sigilo** cambian la velocidad y la intensidad de las pisadas. **Parar** detiene el tramo y **Regresar** invierte el recorrido en curso. El minimapa sigue visible y muestra la mirada real. El cardiograma indica actividad temporal y el mapa ampliado conserva la cifra de cordura.
+Con doble toque, arrastra la vista y toca dos veces una abertura, la caja o la foto. El primer toque resalta brevemente el punto elegido. Abre **Acciones** para escuchar la caja, regresar o elegir un camino fuera de cuadro. En el cruce se puede apuntar al suelo del área central para hacer un desplazamiento corto. **Caminar**, **Correr** y **Sigilo** cambian la velocidad y la intensidad de las pisadas. **Parar** detiene el tramo y **Regresar** invierte el recorrido en curso. El minimapa sigue visible y muestra la mirada real. El cardiograma indica actividad temporal y el mapa ampliado conserva la cifra de cordura.
 
-Toca **Mapa** junto a Equipo o en el minimapa. Usa **Cerrar mapa** para volver. Desde el mapa puedes cambiar la mano dominante. El juego guarda la mano elegida y sitúa la cruceta, Equipo, Mapa y Caja en ese lado. Las direcciones de los caminos conservan su orden.
+Toca **Mapa** junto a Equipo o en el minimapa. Usa **Cerrar mapa** para volver. Desde el mapa puedes cambiar la mano dominante. El juego guarda la mano elegida y sitúa Equipo, Mapa y Acciones en ese lado. En modo clásico también sitúa allí la cruceta. Las direcciones de los caminos conservan su orden.
 
 Toca **Equipo** y elige la linterna, el sonido o el mapa. También puedes mantener pulsado **Equipo**, deslizar y soltar en una sección de la rueda. El centro cancela la selección.
 
@@ -45,6 +45,7 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | G | Recoger la fotografía en el archivo |
 | R | Alternar caminar, correr y sigilo |
 | Espacio | Detener o seguir durante un tramo |
+| I | Mostrar u ocultar Acciones en modo doble toque |
 | P | Abrir el menú de pausa |
 
 La caja permanece abierta durante la partida. Recarga la página o reinicia la escena con F8 y F5 para repetir la decisión. La distribución del nivel está diseñada a mano.
@@ -56,7 +57,7 @@ Con las plantillas de exportación de Godot 4.7.2 instaladas, genera el candidat
 ```sh
 mkdir -p exports/web
 godot --headless --editor --import
-godot --headless --export-release Web exports/web/index.html
+./web/exportar.sh
 python3 -m http.server 3000 --bind 127.0.0.1 --directory exports/web
 ```
 
