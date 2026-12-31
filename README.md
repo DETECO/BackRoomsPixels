@@ -59,6 +59,10 @@ Desde la web, pasa una semilla entera con `?semilla=42`. En Godot, arranca con `
 
 **Nueva partida** crea un Nivel 0 con una semilla al azar. **Continuar partida guardada** recupera la última partida desde el almacenamiento local del dispositivo. El guardado registra la última posición segura dentro de una sala, la mirada y los caminos recorridos. Las semillas 42 y 117 conservan su distribución anterior. Las partidas abiertas directamente por URL tienen su propio recorrido y no alteran el guardado.
 
+**Introducir código** inicia una partida reproducible. Por ejemplo, `BRP-01-6000-032C` abre la semilla 98 del generador 2 con compañero. El botón **Copiar** del menú de pausa comparte el inicio. Para recuperar decisiones, posición y descubrimientos, usa **Continuar partida guardada**. Si el navegador restringe el portapapeles, puedes copiar el texto manualmente. Iniciar por código requiere confirmar el reemplazo de cualquier guardado existente.
+
+El formato BRP-01 codifica la semilla de 31 bits, la revisión del generador (1 o 2) y la presencia inicial del compañero, con un carácter de control para detectar errores de transcripción. Conserva el orden de generación de C2.1 para el plano, la humedad, las luces, los pilares, la salida y las posiciones reservadas. La semilla condiciona los posibles sucesos, pero las respuestas y el recorrido pueden cambiarlos. La identidad futura dispone de una semilla aparte. Los enlaces antiguos con `?semilla=` siguen siendo demostraciones sin guardado.
+
 Cada semilla genera salas de distinto tamaño, pasillos reversibles y reservas de posición para futuras mecánicas. Usa **Acción** o doble toque en un umbral para viajar. El joystick permite explorar dentro de la sala y el mapa muestra las salas visitadas y los pasillos seleccionados. La puerta clara de una sala lejana permite salir del Nivel 0.
 
 Comprueba la generación y la escena con `godot --headless --path . --script tests/b1_semillas.gd -- --semilla=42`. Para comprobar el mapa original, ejecuta la misma prueba con `--solo-escena` como único argumento de usuario.

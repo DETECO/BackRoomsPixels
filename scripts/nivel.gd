@@ -165,6 +165,7 @@ func _ready() -> void:
 	add_child(menu)
 	menu.play_requested.connect(resume)
 	menu.new_requested.connect(new_game)
+	menu.code_requested.connect(switch_game)
 	menu.saved_requested.connect(continue_saved)
 	menu.audition_requested.connect(steps.preview)
 	menu.room_requested.connect(steps.preview_room)
@@ -376,7 +377,9 @@ func save_game() -> void:
 
 func open_menu() -> void:
 	save_game()
-	menu.saved.visible = not uses_save and not SAVE.read().is_empty()
+	var stored := SAVE.read()
+	menu.saved.visible = not uses_save and not stored.is_empty()
+	menu.set_share(snapshot if uses_save else (stored if not has_started else {}))
 	menu.status.text = "Salida encontrada"
 	menu.status.visible = escaped
 	stop_joystick()
@@ -658,7 +661,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if menu.visible:
 		if event.keycode == KEY_ESCAPE:
-			if menu.settings.visible:
+			if menu.settings.visible or menu.code_page.visible:
 				menu.back()
 			elif has_started:
 				resume()

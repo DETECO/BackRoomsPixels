@@ -1,6 +1,14 @@
 extends Control
 
 signal new_requested
+signal code_requested(start: Dictionary)
+const CODE := preload("res://scripts/codigo_partida.gd")
+const SAVE := preload("res://scripts/partida_local.gd")
+var code_page := VBoxContainer.new()
+var field := LineEdit.new()
+var feedback := Label.new()
+var share := Button.new()
+var pending_start := {}
 signal saved_requested
 signal play_requested
 signal audition_requested(damp: bool)
@@ -50,10 +58,12 @@ func _ready() -> void:
 	content.alignment = BoxContainer.ALIGNMENT_END
 	content.add_child(home)
 	content.add_child(settings)
+	content.add_child(code_page)
 	home.add_theme_constant_override("separation",10)
 	settings.add_theme_constant_override("separation",8)
 	theme = create_theme()
 	build_home()
+	build_codes()
 	build_settings()
 	resized.connect(update_margins)
 	update_margins()
@@ -91,10 +101,15 @@ func build_home() -> void:
 	confirm_new.dialog_text = "Se reemplazará la partida guardada."
 	confirm_new.ok_button_text = "Empezar"
 	confirm_new.cancel_button_text = "Cancelar"
-	confirm_new.confirmed.connect(new_requested.emit)
+	confirm_new.confirmed.connect(begin_confirmed)
+	confirm_new.canceled.connect(func(): pending_start = {})
 	add_child(confirm_new)
 	var fresh := button("Nueva partida",request_new)
 	home.add_child(fresh)
+	home.add_child(button("Introducir código",show_codes))
+	share.custom_minimum_size.y = 46
+	share.pressed.connect(copy_code)
+	home.add_child(share)
 	enter.custom_minimum_size.y = 54
 	enter.pressed.connect(play_requested.emit)
 	home.add_child(enter)
@@ -103,11 +118,81 @@ func build_home() -> void:
 	adjust.pressed.connect(show_settings)
 	home.add_child(adjust)
 
-func request_new() -> void:
-	if preload("res://scripts/partida_local.gd").read().is_empty():
+func request_new(start := {}) -> void:
+	pending_start = start
+	if FileAccess.file_exists(SAVE.FILE):
+		confirm_new.popup_centered()
+	else:
+		begin_confirmed()
+
+func begin_confirmed() -> void:
+	var start := pending_start
+	pending_start = {}
+	if start.is_empty():
 		new_requested.emit()
 	else:
-		confirm_new.popup_centered()
+		code_requested.emit(start)
+
+func build_codes() -> void:
+	code_page.add_theme_constant_override("separation",10)
+	var title := Label.new()
+	title.text = "Código de partida"
+	title.add_theme_font_override("font",PIXEL_FONT)
+	title.add_theme_font_size_override("font_size",34)
+	title.add_theme_color_override("font_color",AMBER)
+	code_page.add_child(title)
+	field.placeholder_text = "BRP-01-XXXX-XXXX"
+	field.custom_minimum_size.y = 48
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.text_submitted.connect(func(_text: String): submit_code())
+	code_page.add_child(field)
+	if OS.has_feature("web"):
+		code_page.add_child(button("Escribir o pegar",web_input))
+	feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	feedback.custom_minimum_size.y = 54
+	code_page.add_child(feedback)
+	code_page.add_child(button("Iniciar con código",submit_code))
+	code_page.add_child(button("Volver",back))
+
+func show_codes() -> void:
+	home.hide()
+	code_page.show()
+	field.clear()
+	feedback.text = "Recrea el inicio de la partida. Las decisiones serán tuyas."
+	field.grab_focus()
+
+func web_input() -> void:
+	# El teclado virtual de Godot no siempre está disponible en Safari.
+	var value: Variant = JavaScriptBridge.eval("window.prompt('Código de partida', '')")
+	if value is String:
+		field.text = value
+
+func submit_code() -> void:
+	var start := CODE.decode(field.text)
+	if start.has("error"):
+		feedback.text = start.error
+		field.grab_focus()
+		return
+	field.text = CODE.encode(start)
+	request_new(start)
+
+func set_share(data: Dictionary) -> void:
+	var code := CODE.encode(data)
+	share.visible = not code.is_empty()
+	share.text = "Copiar  ·  "+code
+	share.set_meta("code",code)
+
+func copy_code() -> void:
+	var code: String = share.get_meta("code")
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""(() => {
+			const value = %s;
+			const manual = () => window.prompt('Selecciona y copia el código',value);
+			if (!navigator.clipboard) return manual();
+			navigator.clipboard.writeText(value).catch(manual);
+		})()""" % JSON.stringify(code))
+	else:
+		DisplayServer.clipboard_set(code)
 
 func build_settings() -> void:
 	var title := Label.new()
@@ -222,6 +307,7 @@ func show_home(in_progress: bool) -> void:
 	texture.gradient.set_color(1,Color(.034,.027,.016,.98))
 	enter.text = "Continuar" if in_progress else "Entrar al Nivel 0"
 	settings.hide()
+	code_page.hide()
 	home.show()
 	show()
 	Input.emulate_mouse_from_touch = true
