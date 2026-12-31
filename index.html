@@ -39,13 +39,67 @@
       overflow: auto;
       text-align: center;
     }
-    #arranque { transition: opacity 180ms ease; }
+    #arranque {
+      grid-template-rows: 1fr auto;
+      align-items: center;
+      isolation: isolate;
+      background: #0d0b08;
+      transition: opacity 180ms ease;
+    }
     #arranque.listo { opacity: 0; pointer-events: none; }
-    .contenido { width: min(100%, 360px); }
-    .marca { display: block; width: min(100%, 300px); height: auto; margin: 0 auto; }
+    .pasillo {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      z-index: -1;
+      background: radial-gradient(ellipse at 51% 42%, #74623c 0, #211a10 48%, #0d0b08 79%);
+    }
+    .pasillo::before, .pasillo::after, .pared, .luz { position: absolute; inset: 0; content: ""; }
+    .pared.izquierda {
+      clip-path: polygon(0 0, 44% 39%, 44% 54%, 0 100%);
+      background: linear-gradient(107deg, #1b160d, #5a4727 55%, #272014);
+    }
+    .pared.derecha {
+      clip-path: polygon(100% 0, 56% 39%, 56% 54%, 100% 100%);
+      background: linear-gradient(248deg, #16120d, #49371e 55%, #22190e);
+    }
+    .pasillo::before {
+      clip-path: polygon(0 100%, 44% 54%, 56% 54%, 100% 100%);
+      background: linear-gradient(#4d3e25, #15110c 81%);
+    }
+    .pasillo::after {
+      background: radial-gradient(ellipse at 50% 48%, transparent 10%, #0908079c 81%),
+        repeating-linear-gradient(0deg, transparent 0 3px, #12100d40 3px 4px);
+    }
+    .luz {
+      inset: 36.5% 46.5% auto;
+      height: 3px;
+      background: #d5c38e;
+      box-shadow: 0 2px 13px 4px #ad915775;
+    }
+    .contenido { width: min(100%, 332px); margin-top: 17vh; }
     h1 { margin: 0 0 12px; font-size: 1.25rem; }
-    #fase { margin: 12px 0 8px; }
-    progress { width: 100%; height: 12px; accent-color: #edc36b; }
+    .marca {
+      color: #faf1da;
+      font: 600 clamp(1.1rem, 5vw, 1.45rem)/1.25 ui-monospace, monospace;
+      letter-spacing: .055em;
+      text-shadow: 0 2px 5px #000;
+    }
+    #fase { margin: 12px 0 8px; color: #e5d8b8; font-size: .88rem; }
+    progress { width: min(100%, 212px); height: 7px; accent-color: #dfb86a; }
+    .creditos {
+      display: grid;
+      gap: .22rem;
+      margin: 0 0 5px;
+      padding: 0;
+      color: #e5d9bf;
+      font-size: .78rem;
+      list-style: none;
+    }
+    @media (min-width: 560px) { .creditos { grid-auto-flow: column; gap: 1.5rem; } }
+    @media (prefers-reduced-motion: reduce) {
+      progress:indeterminate { appearance: none; border: 1px solid #806a45; }
+    }
     #mensaje { margin: 0 0 16px; }
     details { margin-block: 16px; }
     summary { display: inline list-item; cursor: pointer; }
@@ -71,8 +125,11 @@
   </canvas>
 
   <main id="arranque">
+    <div class="pasillo" aria-hidden="true">
+      <span class="pared izquierda"></span><span class="pared derecha"></span><span class="luz"></span>
+    </div>
     <div class="contenido">
-      <img class="marca" src="index.png" width="300" height="164" alt="BackRoomsPixels">
+      <h1 class="marca">BackRoomsPixels</h1>
       <div id="carga">
         <p id="fase" role="status">Cargando el Nivel 0…</p>
         <progress id="progreso" aria-label="Descarga del juego"></progress>
@@ -87,12 +144,17 @@
         </details>
       </section>
     </div>
+    <ul class="creditos" aria-label="Créditos">
+      <li>Diseño · Iván Vivanco</li>
+      <li>Programación · Codex</li>
+      <li>Dirección · Dot Peppa</li>
+    </ul>
   </main>
   <noscript>Activa JavaScript y recarga la página para jugar BackRoomsPixels.</noscript>
 
   <script src="index.js"></script>
   <script>
-    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2708080,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3018892,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
     const threadsEnabled = false;
     const overlay = document.getElementById('arranque');
     const loading = document.getElementById('carga');
