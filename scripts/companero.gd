@@ -1,6 +1,6 @@
 extends Node3D
 
-# Encuentro temporal de C1. El cuerpo es una maqueta articulada sin colisión.
+# Encuentro temporal de C1. Presentación articulada sin colisión.
 const GEN := preload("res://scripts/plano_procedural.gd")
 const LINES := {
 	"despertar":["Te desmayaste. ¿Me oyes?", "Sí. Gracias", "¿Dónde estamos?"],
@@ -22,8 +22,8 @@ var crossings := 0
 var last_direction := Vector2i.ZERO
 var turned := false
 var trail := PackedVector2Array()
-var phase := 0.0
-var limbs: Array[Node3D] = []
+const BODY := preload("res://scripts/superviviente.gd")
+var body: BODY
 signal changed
 
 func setup(layout: GEN, data: Dictionary) -> void:
@@ -47,7 +47,9 @@ func setup(layout: GEN, data: Dictionary) -> void:
 		rotation.y = data.get("angulo",0.0)
 		trail = data.get("huellas",PackedVector2Array())
 	if separation.is_empty():
-		build_body()
+		body = BODY.new()
+		add_child(body)
+		body.animate(0,0,0,false)
 
 func snapshot() -> Dictionary:
 	return {"respuestas":replies.duplicate(),"confianza":trust,"separacion":separation,
@@ -134,7 +136,7 @@ func tick(dt: float, camera: Camera3D, visible_line: Callable, noise: float) -> 
 		reaction = ""
 		for child in get_children():
 			child.queue_free()
-		limbs.clear()
+		body = null
 		trail.clear()
 		changed.emit()
 		return
@@ -144,12 +146,11 @@ func tick(dt: float, camera: Camera3D, visible_line: Callable, noise: float) -> 
 	position = Vector3(next.x,0,next.y)
 	var travel := next-here
 	var facing := travel if travel.length() > .001 else player-next
+	var turn := 0.0
 	if facing.length() > .0001:
-		rotation.y = lerp_angle(rotation.y,atan2(facing.x,facing.y),1-exp(-dt*7))
-	phase += travel.length()*4.6
-	for i in limbs.size():
-		var swing := sin(phase)*.38 if not travel.is_zero_approx() else 0.0
-		limbs[i].rotation.x = lerpf(limbs[i].rotation.x,swing*[-1,1,1,-1][i],minf(1,dt*12))
+		turn = angle_difference(rotation.y,atan2(facing.x,facing.y))
+		rotation.y += clampf(turn*(1-exp(-dt*8)),-dt*4.5,dt*4.5)
+	body.animate(dt,travel.length(),turn,not question.is_empty() or not reaction.is_empty())
 
 func clear_path(a: Vector2,b: Vector2) -> bool:
 	for i in range(1,ceili(a.distance_to(b)/.12)+1):
@@ -174,39 +175,3 @@ func follow(here: Vector2, player: Vector2, dt: float) -> Vector2:
 		return here
 	var step := here.move_toward(trail[0],dt*(3.2+trust*.32))
 	return step if clear_path(here,step) else here
-
-func piece(parent: Node3D, at: Vector3, size: Vector3, color: String) -> void:
-	var node := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(color)
-	mat.roughness = 1
-	box.material = mat
-	node.mesh = box
-	node.position = at
-	parent.add_child(node)
-
-func build_body() -> void:
-	piece(self,Vector3(0,1.16,0),Vector3(.41,.61,.26),"435251")
-	piece(self,Vector3(0,1.44,0),Vector3(.44,.1,.29),"283337")
-	piece(self,Vector3(0,1.62,0),Vector3(.235,.28,.225),"bc8661")
-	piece(self,Vector3(0,1.755,0),Vector3(.26,.1,.25),"302528")
-	piece(self,Vector3(0,1.65,-.09),Vector3(.26,.17,.09),"302528")
-	piece(self,Vector3(0,1.16,-.18),Vector3(.34,.5,.18),"6d4532")
-	piece(self,Vector3(0,1.07,-.28),Vector3(.3,.14,.05),"52382c")
-	for side in [-1,1]:
-		piece(self,Vector3(side*.056,1.644,.115),Vector3(.043,.02,.012),"3c2d27")
-		piece(self,Vector3(side*.13,1.25,.14),Vector3(.05,.45,.025),"583d31")
-		var leg := Node3D.new()
-		leg.position = Vector3(side*.11,.89,0)
-		add_child(leg)
-		limbs.append(leg)
-		piece(leg,Vector3(0,-.39,0),Vector3(.17,.8,.19),"353742")
-		piece(leg,Vector3(0,-.82,.035),Vector3(.18,.14,.29),"231e1e")
-		var arm := Node3D.new()
-		arm.position = Vector3(side*.27,1.405,0)
-		add_child(arm)
-		limbs.append(arm)
-		piece(arm,Vector3(0,-.245,0),Vector3(.135,.62,.19),"394747")
-		piece(arm,Vector3(0,-.606,.01),Vector3(.11,.14,.13),"b27e5d")
