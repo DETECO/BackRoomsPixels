@@ -18,6 +18,7 @@ const DAMP := [
 const ROOM_DRY := preload("res://audio/acustica/seca_sala.wav")
 const ROOM_DAMP := preload("res://audio/acustica/humeda_sala.wav")
 const STRIDE := 1.15
+const STRIDES := [STRIDE,1.39,.91]
 const FIRST_CONTACT := .40
 
 var procedural: GENERATED
@@ -48,7 +49,7 @@ func advance(distance: float, listener: Camera3D, last_meters: float, gait := 0)
 		return
 	# Keep one audible contact if several stride marks pass during a slow frame.
 	while next_contact <= distance:
-		next_contact += [STRIDE,1.39,.91][gait]
+		next_contact += STRIDES[gait]
 	var at := Vector2(listener.position.x,listener.position.z)
 	var damp := PLAN.DAMP_CARPET.has_point(at)
 	var large := Rect2(PLAN.ROOMS[PLAN.Place.WET]).has_point(at) or Rect2(PLAN.ROOMS[PLAN.Place.PILLARS]).has_point(at)

@@ -37,12 +37,48 @@ func go(room: int) -> void:
 			break
 	check(level.place == room,"Paso bloqueado")
 
+func check_motion() -> void:
+	for i in 8:
+		start({"semilla":98,"generador":2,"encuentro":{}})
+		var stick = level.panel.stick
+		stick.visible = true
+		var axis := Vector2.UP.rotated(i*PI/4)
+		stick.aim(stick.position+stick.CENTER+axis*stick.RANGE)
+		for frame in 15:
+			var before: Vector3 = level.camera.position
+			tick(1)
+			var step: Vector3 = level.camera.position-before
+			if step.length() > .001:
+				check(step.angle_to(-level.camera.basis.z) < .36,"Paso antes del giro")
+		check(level.camera.position.distance_to(Vector3(0,1.5,0)) > 1,"Palanca inmóvil")
+	for gait in 3:
+		start({"semilla":98,"generador":2,"encuentro":{}})
+		level.set_gait(gait)
+		for key in [KEY_UP,KEY_DOWN]:
+			level.handle_key(key)
+			for frame in 170:
+				tick(1)
+				var player: Vector3 = level.camera.position
+				player.y = 0
+				check(npc.position.distance_to(player) >= 1.0,"Cruce demasiado próximo")
+				if not level.moving:
+					break
+			check(not level.moving,"Ruta bloqueada")
+		check(level.place == 0,"Regreso fallido")
+	start({"semilla":99,"generador":2,"encuentro":{}})
+	level.handle_key(KEY_UP)
+	tick(20)
+	level.look(Vector2(PI,0))
+	tick(8)
+	check(level.camera.basis.z.z < -.99 and level.camera.position.z < -5,"Mirada voluntaria")
+
 func run() -> void:
 	if FileAccess.file_exists(SAVE.FILE):
 		quit(2)
 		return
 	start({"semilla":98,"generador":2,"sala":0})
 	check(npc == null,"Guardado B2 modificado")
+	check_motion()
 	for value in [98,99,100]:
 		start({"semilla":value,"generador":2,"encuentro":{}})
 		check(npc.question == "despertar","Despertar")

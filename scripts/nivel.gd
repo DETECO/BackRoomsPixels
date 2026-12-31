@@ -70,6 +70,7 @@ var elapsed := 0.0
 var track := TRAJECTORY.new()
 var walked := 0.0
 var step_distance := 0.0
+var stride_phase := 0.0
 var velocity := 0.0
 var direction := 1
 var travel_target := 0
@@ -584,6 +585,11 @@ func begin_route(route: PackedVector3Array, local: bool) -> void:
 	steps.begin_walk()
 	panel.set_travel(true)
 
+func turn_towards(heading: float, delta: float) -> float:
+	var error := angle_difference(camera.rotation.y,heading)
+	camera.rotation.y += clampf(error*(1-exp(-8.0*delta)),-5.0*delta,5.0*delta)
+	return absf(angle_difference(camera.rotation.y,heading))
+
 func advance_route(delta: float) -> void:
 	if stopped:
 		return
@@ -598,8 +604,11 @@ func advance_route(delta: float) -> void:
 				pitch = CASE_ANGLE.x*arrival
 			elif travel_target == Place.INVERTED:
 				pitch = .23*arrival
-		camera.rotation.y = lerp_angle(camera.rotation.y,heading,1-exp(-7.0*delta))
+		var turn_left := turn_towards(heading,delta)
 		camera.rotation.x = lerpf(camera.rotation.x,pitch,1-exp(-5.0*delta))
+		if walk_turn > 0 and turn_left > .35:
+			walk_turn = maxf(.001,walk_turn-delta)
+			return
 	walk_turn = maxf(0,walk_turn-delta)
 	if walk_turn > 0:
 		return
@@ -609,6 +618,7 @@ func advance_route(delta: float) -> void:
 		progress = remaining
 	walked += direction*progress
 	camera.position = track.at(walked)
+	stride_phase += TAU*progress/STEP_SOUND.STRIDES[gait]
 	step_distance += progress
 	if progress > 0:
 		steps.advance(step_distance,camera,remaining,gait)
@@ -727,18 +737,23 @@ func advance_joystick(delta: float) -> void:
 		step_distance = 0.0
 		steps.begin_walk()
 	var direction_2d := axis.rotated(-joystick_heading)
-	joystick_velocity = move_toward(joystick_velocity,SPEEDS[gait]*axis.length(),8.0*delta)
+	var alignment := 1.0
+	if not Ajustes.reduced_motion and manual_look <= 0:
+		var yaw := atan2(-direction_2d.x,-direction_2d.y)
+		var error := turn_towards(yaw,delta)
+		alignment = 1.0-smoothstep(.09,.35,error)
+		camera.rotation.x = lerpf(camera.rotation.x,0.0,1-exp(-5.0*delta))
+	# Iniciar el paso solo cuando la mirada natural acompaña al nuevo rumbo.
+	var target_speed: float = SPEEDS[gait]*axis.length()
+	joystick_velocity = minf(move_toward(joystick_velocity,target_speed,8.0*delta),SPEEDS[1]*alignment)
 	var from := Vector2(camera.position.x,camera.position.z)
 	var at := joystick_position(from,from+direction_2d.normalized()*joystick_velocity*delta)
 	var distance := from.distance_to(at)
 	camera.position.x = at.x
 	camera.position.z = at.y
-	if not Ajustes.reduced_motion and manual_look <= 0:
-		var yaw := atan2(-direction_2d.x,-direction_2d.y)
-		camera.rotation.y = lerp_angle(camera.rotation.y,yaw,1-exp(-7.0*delta))
-		camera.rotation.x = lerpf(camera.rotation.x,0.0,1-exp(-5.0*delta))
 	joystick_velocity = distance/delta
 	if distance > 0:
+		stride_phase += TAU*distance/STEP_SOUND.STRIDES[gait]
 		step_distance += distance
 		steps.advance(step_distance,camera,1.0,gait)
 
@@ -873,7 +888,8 @@ func _process(delta: float) -> void:
 		var dim := flicker > 7.76 and sin(elapsed*65.0) > 0.0
 		$Luz1.light_energy = .15 if dim else 1.7
 		$Panel1.visible = not dim
-	var bob := sin(step_distance*TAU/STEP_SOUND.STRIDE)*.012*(maxf(velocity,joystick_velocity)/4.8)
+	var effort: float = maxf(velocity,joystick_velocity)/SPEEDS[1]
+	var bob := sin(stride_phase)*.012*effort + sin(elapsed*2.1)*.002*(1-effort)
 	camera.v_offset = lerpf(camera.v_offset,0.0 if Ajustes.reduced_motion else bob,1-exp(-10.0*delta))
 
 func update_pulse(delta: float) -> void:

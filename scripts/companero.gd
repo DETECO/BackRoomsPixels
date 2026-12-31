@@ -21,6 +21,7 @@ var wake := 0.0
 var crossings := 0
 var last_direction := Vector2i.ZERO
 var turned := false
+var last_player := Vector2.INF
 var trail := PackedVector2Array()
 const BODY := preload("res://scripts/superviviente.gd")
 var body: BODY
@@ -140,8 +141,10 @@ func tick(dt: float, camera: Camera3D, visible_line: Callable, noise: float) -> 
 		trail.clear()
 		changed.emit()
 		return
-	var next := here
-	if why.is_empty():
+	var movement := player-last_player if last_player.is_finite() else Vector2.ZERO
+	last_player = player
+	var next := yield_space(here,player,movement,dt)
+	if next == here and why.is_empty() and not (gap < 3.2 and movement.dot(here-player) > 0):
 		next = follow(here,player,dt)
 	position = Vector3(next.x,0,next.y)
 	var travel := next-here
@@ -158,6 +161,32 @@ func clear_path(a: Vector2,b: Vector2) -> bool:
 			return false
 	return true
 
+# La trayectoria del jugador determina el lado de paso, incluso al mirar atrás.
+func yield_space(here: Vector2, player: Vector2, movement: Vector2, dt: float) -> Vector2:
+	var offset := here-player
+	if offset.length() > 3.2:
+		return here
+	var forward := movement.normalized()
+	var side := forward.orthogonal()
+	var lateral := offset.dot(side)
+	var ahead := offset.dot(forward)
+	if side.is_zero_approx() or ahead < -.25 or absf(lateral) >= 1.25:
+		if offset.length() >= 1.05:
+			return here
+		side = offset.normalized()
+
+	elif lateral < 0:
+		side = -side
+	# Probar el lado libre antes de entrar en un rincón o rozar un pilar.
+	for direction: Vector2 in [side,-side,offset.normalized()]:
+		if offset.dot(direction) < -.2:
+			continue
+		var margin := 1.25-offset.dot(direction)
+		var target := here+direction*margin
+		if margin > 0 and clear_path(here,target) and clear_path(target,player):
+			return here.move_toward(target,dt*3.45)
+	return here
+
 func follow(here: Vector2, player: Vector2, dt: float) -> Vector2:
 	if crossings == 0 and player.length() < .25 and trail.is_empty():
 		return here
@@ -169,8 +198,11 @@ func follow(here: Vector2, player: Vector2, dt: float) -> Vector2:
 	if clear_path(here,player):
 		trail.clear()
 		trail.append(player)
-		if here.distance_to(player) <= 2.1:
+		var room := here.distance_to(player)-2.1
+		if room <= .001 or waiting > 0:
 			return here
+		var speed := minf(3.2+trust*.32,sqrt(14.0*room))
+		return here.move_toward(player,minf(room,speed*dt))
 	if waiting > 0:
 		return here
 	var step := here.move_toward(trail[0],dt*(3.2+trust*.32))
