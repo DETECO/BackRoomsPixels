@@ -18,6 +18,9 @@ var centers: Array[Vector2i] = []
 var neighbors: Array[PackedInt32Array] = []
 var corridors: Dictionary[Vector2i,Rect2i] = {}
 var cells: Dictionary[Vector2i,bool] = {}
+var room_cells: Dictionary[Vector2i,int] = {}
+var passage_cells: Dictionary[Vector2i,Vector2i] = {}
+var pillar_cells: Dictionary[Vector2i,Rect2] = {}
 var columns: Array[Vector2] = []
 var damp_rooms: Array[int] = []
 var reserved: Dictionary[String,Vector3] = {}
@@ -63,10 +66,23 @@ func _init(value: int, revision := 0) -> void:
 	if not shortcuts.is_empty():
 		var shortcut := shortcuts[rng.randi_range(0,shortcuts.size()-1)]
 		connect_rooms(shortcut.x,shortcut.y)
-	for rect in footprints():
+	for id in rooms.size():
+		var rect := rooms[id]
+		for y in range(rect.position.y,rect.end.y):
+			for x in range(rect.position.x,rect.end.x):
+				room_cells[Vector2i(x,y)] = id
+				cells[Vector2i(x,y)] = true
+	for column in columns:
+		var box := Rect2(column-Vector2(.39,.41),Vector2(.78,.82)).grow(CLEARANCE)
+		for y in range(floori(box.position.y),ceili(box.end.y)):
+			for x in range(floori(box.position.x),ceili(box.end.x)):
+				pillar_cells[Vector2i(x,y)] = box
+	for connection in corridors:
+		var rect := corridors[connection]
 		for y in range(rect.position.y,rect.end.y):
 			for x in range(rect.position.x,rect.end.x):
 				cells[Vector2i(x,y)] = true
+				passage_cells[Vector2i(x,y)] = connection
 	var marker_rooms := range(1,rooms.size())
 	for kind in ["companero","anomalia","escondite"]:
 		var choice := rng.randi_range(0,marker_rooms.size()-1)
@@ -188,17 +204,26 @@ func doorway(a: int, b: int) -> AABB:
 	return AABB(Vector3(point.x-size.x/2,.20,point.y-size.y/2),Vector3(size.x,2.60,size.y))
 
 func room_at(point: Vector2) -> int:
-	for room in rooms.size():
-		if Rect2(rooms[room]).has_point(point):
-			return room
-	return -1
+	return room_cells.get(Vector2i(point.floor()),-1)
+
+func passage_at(point: Vector2) -> Vector2i:
+	return passage_cells.get(Vector2i(point.floor()),Vector2i(-1,-1))
+
+func anchored(room: int, point: Vector2) -> bool:
+	var passage := passage_at(point)
+	return room_at(point) == room or room == passage.x or room == passage.y
 
 func walkable(point: Vector2) -> bool:
 	for offset in [Vector2(-CLEARANCE,-CLEARANCE),Vector2(CLEARANCE,-CLEARANCE),
 			Vector2(-CLEARANCE,CLEARANCE),Vector2(CLEARANCE,CLEARANCE)]:
 		if not cells.has(Vector2i((point+offset).floor())):
 			return false
-	for column in columns:
-		if Rect2(column-Vector2(.39,.41),Vector2(.78,.82)).grow(CLEARANCE).has_point(point):
+	var cell := Vector2i(point.floor())
+	return not pillar_cells.has(cell) or not pillar_cells[cell].has_point(point)
+
+func segment_clear(a: Vector2, b: Vector2) -> bool:
+	var count := maxi(1,ceili(a.distance_to(b)/.08))
+	for i in range(1,count+1):
+		if not walkable(a.lerp(b,float(i)/count)):
 			return false
 	return true

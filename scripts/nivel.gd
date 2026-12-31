@@ -52,6 +52,7 @@ var uses_save := false
 var escaped := false
 var procedural: GENERATED
 var place: int = Place.CROSSING
+var passage_end := -1
 var history: Array[int] = []
 var moving := false
 var opened := false
@@ -134,7 +135,7 @@ func _ready() -> void:
 			companion.setup(procedural,snapshot.encuentro)
 			panel.companion = companion
 			companion.changed.connect(panel.queue_redraw)
-			companion.changed.connect(save_encounter)
+			companion.changed.connect(save_game)
 		for node in [$Panel0,$Panel1,$Luz0,$Luz1]:
 			node.hide()
 	add_dust()
@@ -316,10 +317,12 @@ func restore_snapshot() -> void:
 	camera.position = procedural.stop(place)
 	var position: Variant = snapshot.get("posicion")
 	if position is Vector3 and position.is_finite():
-		var center := Vector2(camera.position.x,camera.position.z)
 		var point := Vector2(position.x,position.z)
-		if joystick_clear(center,point):
+		if procedural.anchored(place,point) and procedural.walkable(point):
 			camera.position = Vector3(point.x,1.5,point.y)
+			var edge := procedural.passage_at(point)
+			if edge.x >= 0:
+				passage_end = edge.y if place == edge.x else edge.x
 	var rotation: Variant = snapshot.get("mirada")
 	if rotation is Vector3 and rotation.is_finite():
 		camera.rotation = Vector3(clampf(rotation.x,-1.2,1.2),wrapf(rotation.y,-PI,PI),0)
@@ -344,26 +347,8 @@ func restore_snapshot() -> void:
 		set_gait(clampi(saved_gait,0,SPEEDS.size()-1))
 	escaped = snapshot.get("salida",false) == true
 
-func save_encounter() -> void:
-	if not moving:
-		save_game()
-		return
-	# En tránsito se reanuda en la última sala segura, con las decisiones ya tomadas.
-	var saved := SAVE.read()
-	if saved.get("semilla") == procedural.seed_value and saved.get("encuentro") is Dictionary:
-		var current := companion.snapshot()
-		# Conservar un solo instante de navegación al volver a la sala segura.
-		if current.objetivo != "seguir" or saved.encuentro.get("objetivo","seguir") != "seguir":
-			for field in ["objetivo","paso","ritmo","demora","quietud","explorada","informe","conocidas"]:
-				current[field] = saved.encuentro.get(field,current[field])
-		for field in ["cuerpo","angulo","huellas","tramos","direccion","giro"]:
-			current[field] = saved.encuentro[field]
-		saved.encuentro = current
-		if SAVE.write(saved) != OK:
-			push_warning("No se pudo guardar el encuentro.")
-
 func save_game() -> void:
-	if not uses_save or moving:
+	if not uses_save:
 		return
 	var result := SAVE.write({
 		"semilla":procedural.seed_value,"generador":procedural.version,
@@ -398,6 +383,8 @@ func resume() -> void:
 	chart.show()
 
 func choices_here() -> Dictionary:
+	if passage_end >= 0:
+		return {KEY_UP:passage_end,KEY_DOWN:place}
 	if procedural != null:
 		var previous: int = -1 if history.is_empty() else history.back()
 		var available := {}
@@ -453,6 +440,9 @@ func route_opening(code: Key, target: int) -> Vector3:
 
 func route_target(code: Key, target: int) -> AABB:
 	if procedural != null:
+		var edge := procedural.passage_at(Vector2(camera.position.x,camera.position.z))
+		if edge.x >= 0 and target in [edge.x,edge.y]:
+			return procedural.doorway(target,passage_end if target == place else place)
 		return procedural.doorway(place,target)
 	var at := route_opening(code,target)
 	if place == Place.CROSSING:
@@ -493,9 +483,9 @@ func scene_action(point: Vector2) -> Key:
 		var available := choices_here()
 		for code in available:
 			targets[code] = route_target(code,available[code])
-		if not history.is_empty():
+		if passage_end < 0 and not history.is_empty():
 			targets[KEY_DOWN] = route_target(KEY_DOWN,history.back())
-		if procedural != null and place == procedural.exit_room and not escaped:
+		if procedural != null and passage_end < 0 and place == procedural.exit_room and not escaped:
 			targets[KEY_G] = procedural.exit_target()
 		if procedural == null and place == Place.ARCHIVE and not photo_taken:
 			targets[KEY_G] = PHOTO_TARGET
@@ -521,7 +511,7 @@ func scene_action(point: Vector2) -> Key:
 		var floor_area := room_area().grow(-GENERATED.CLEARANCE) if procedural != null else LOCAL_FLOOR
 		var from := Vector2(camera.position.x,camera.position.z)
 		if floor_area.has_point(point_on_floor) and camera.position.distance_to(target) > .50 and target_visible(origin,floor_hit) \
-				and (procedural == null or joystick_position(from,point_on_floor).is_equal_approx(point_on_floor)):
+				and (procedural == null or procedural.segment_clear(from,point_on_floor)):
 			local_candidate = target
 			return KEY_Z
 	return KEY_NONE
@@ -530,6 +520,9 @@ func action_identity(code: Key) -> Variant:
 	return local_candidate if code == KEY_Z else code
 
 func refresh() -> void:
+	if passage_end >= 0:
+		panel.configure("",[KEY_UP,KEY_DOWN],true,{KEY_UP:"Continuar",KEY_DOWN:"Regresar"})
+		return
 	if procedural != null:
 		var available := choices_here()
 		var choices := available.keys()
@@ -568,14 +561,46 @@ func refresh() -> void:
 		clue = ""
 	panel.configure(clue,choices,place != Place.CROSSING,labels)
 
+# Desde un pasillo se vuelve al eje antes de cruzar el umbral. Dentro
+# de una sala, rodear el pilar si intercepta el tramo hasta el centro.
+func approach_route(target: int) -> PackedVector3Array:
+	var point := Vector2(camera.position.x,camera.position.z)
+	var path := PackedVector3Array([camera.position])
+	var edge := procedural.passage_at(point)
+	var center := procedural.stop(place)
+	if edge.x >= 0:
+		var axis := Vector2(procedural.direction_to(edge.x,edge.y))
+		var offset := (point-Vector2(procedural.centers[place])).project(axis)
+		var projected := center+Vector3(offset.x,0,offset.y)
+		if projected.distance_to(camera.position) > .001:
+			path.append(projected)
+		if target == edge.x or target == edge.y:
+			path.append(procedural.stop(target))
+			return path
+	elif not procedural.segment_clear(point,Vector2(center.x,center.z)):
+		for corner in [Vector2(point.x,center.z),Vector2(center.x,point.y)]:
+			if procedural.segment_clear(point,corner) and procedural.segment_clear(corner,Vector2(center.x,center.z)):
+				path.append(Vector3(corner.x,1.5,corner.y))
+				break
+	if path[-1].distance_to(center) > .001:
+		path.append(center)
+	if target != place:
+		path.append(procedural.stop(target))
+	for i in range(1,path.size()):
+		var a := path[i-1]
+		var b := path[i]
+		if not procedural.segment_clear(Vector2(a.x,a.z),Vector2(b.x,b.z)):
+			return PackedVector3Array()
+	return path
+
 func travel(target: int, returning := false) -> void:
-	var route := procedural.path(place,target) if procedural != null else PLAN.path_between(place,target)
+	var route := approach_route(target) if procedural != null else PLAN.path_between(place,target)
+	if route.size() < 2:
+		return
 	if camera.position.distance_to(route[0]) > .04:
 		route.insert(0,camera.position)
 	travel_target = target
 	travel_back = returning
-	if procedural != null:
-		chart.traversed[GENERATED.edge(place,target)] = true
 	begin_route(route,false)
 
 func begin_route(route: PackedVector3Array, local: bool) -> void:
@@ -625,6 +650,8 @@ func advance_route(delta: float) -> void:
 		progress = remaining
 	walked += direction*progress
 	camera.position = track.at(walked)
+	if procedural != null:
+		update_location()
 	stride_phase += TAU*progress/STEP_SOUND.STRIDES[gait]
 	step_distance += progress
 	if progress > 0:
@@ -632,22 +659,54 @@ func advance_route(delta: float) -> void:
 	if remaining-progress <= .0001:
 		end_route()
 
+func update_location() -> void:
+	var point := Vector2(camera.position.x,camera.position.z)
+	var room := procedural.room_at(point)
+	if room < 0:
+		var edge := procedural.passage_at(point)
+		if edge.x >= 0:
+			chart.traversed[edge] = true
+			if passage_end < 0:
+				passage_end = edge.y if place == edge.x else edge.x
+				if not moving:
+					refresh()
+		return
+	if passage_end >= 0:
+		passage_end = -1
+		if room == place and not moving:
+			refresh()
+	# El pasillo conserva la última sala hasta alcanzar la opuesta.
+	if room == place or not procedural.neighbors[place].has(room):
+		return
+	chart.traversed[GENERATED.edge(place,room)] = true
+	if not history.is_empty() and room == history.back():
+		history.pop_back()
+	else:
+		history.append(place)
+		chart.discover(room)
+		if not torch.visible:
+			chart.lose_sanity(20)
+	if companion != null:
+		companion.arrived(procedural.direction_to(place,room))
+	place = room
+	if not moving:
+		refresh()
+		save_game()
+
 func end_route() -> void:
-	if direction > 0 and not local_walk:
-		if procedural != null:
-			chart.traversed[GENERATED.edge(place,travel_target)] = true
+	if procedural != null:
+		update_location()
+	elif direction > 0 and not local_walk:
 		if travel_back:
 			history.pop_back()
 		else:
 			history.append(place)
-			if procedural != null or travel_target != Place.CASE:
+			if travel_target != Place.CASE:
 				chart.discover(travel_target)
 				if not torch.visible:
 					chart.lose_sanity(20)
-				elif procedural == null and travel_target == Place.LEFT:
+				elif travel_target == Place.LEFT:
 					chart.lose_sanity(10)
-		if companion != null:
-			companion.arrived(procedural.direction_to(place,travel_target))
 		place = travel_target
 	moving = false
 	velocity = 0
@@ -713,28 +772,48 @@ func room_area() -> Rect2:
 	return Rect2(PLAN.ROOMS[room])
 
 func joystick_clear(from: Vector2, to: Vector2) -> bool:
+	if procedural != null:
+		return procedural.segment_clear(from,to)
 	if not room_area().grow(-GENERATED.CLEARANCE).has_point(to):
 		return false
 	for column: Vector2 in scene_columns():
 		if not clear_of_obstacle(from,to,Rect2(column-Vector2(.39,.41),Vector2(.78,.82))):
 			return false
-	if procedural != null:
-		return true
 	if place in [Place.CROSSING,Place.CASE] and not clear_of_obstacle(from,to,Rect2(CRATE_TARGET.position.x,CRATE_TARGET.position.z,CRATE_TARGET.size.x,CRATE_TARGET.size.z)):
 		return false
 	return place != Place.ARCHIVE or clear_of_obstacle(from,to,PHOTO_PEDESTAL)
 
 func joystick_position(from: Vector2, desired: Vector2) -> Vector2:
+	if procedural != null:
+		# Subpasos y deslizamiento por cada eje, incluso al correr.
+		var at := from
+		var count := maxi(1,ceili(from.distance_to(desired)/.08))
+		var increment := (desired-from)/count
+		for i in count:
+			var next := at+increment
+			if procedural.walkable(next):
+				at = next
+			elif procedural.walkable(Vector2(next.x,at.y)) and absf(increment.x) > .00001:
+				at.x = next.x
+			elif procedural.walkable(Vector2(at.x,next.y)):
+				at.y = next.y
+		return at
 	# The stop stays reachable on a straight segment when joining the authored route.
-	var stop: Vector3 = procedural.stop(place) if procedural != null else PLAN.STOPS[place]
+	var stop: Vector3 = PLAN.STOPS[place]
 	var anchor := Vector2(stop.x,stop.z)
 	for at in [desired,Vector2(desired.x,from.y),Vector2(from.x,desired.y)]:
 		if joystick_clear(from,at) and joystick_clear(anchor,at):
 			return at
 	return from
 
-func advance_joystick(delta: float) -> void:
-	var axis := panel.stick.axis()
+func keyboard_axis() -> Vector2:
+	if procedural == null or panel.radial or panel.scene_sheet:
+		return Vector2.ZERO
+	var x := int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A))
+	var y := int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))
+	return Vector2(x,y).limit_length(1.0)
+
+func advance_joystick(delta: float, axis := panel.stick.axis()) -> void:
 	if axis.is_zero_approx():
 		stop_joystick()
 		return
@@ -763,6 +842,8 @@ func advance_joystick(delta: float) -> void:
 		stride_phase += TAU*distance/STEP_SOUND.STRIDES[gait]
 		step_distance += distance
 		steps.advance(step_distance,camera,1.0,gait)
+		if procedural != null:
+			update_location()
 
 func handle_key(code: Key) -> void:
 	if menu.visible:
@@ -783,6 +864,9 @@ func handle_key(code: Key) -> void:
 		return
 	match code:
 		KEY_SPACE:
+			if moving and procedural != null:
+				end_route()
+				return
 			if moving:
 				stopped = not stopped
 				velocity = 0
@@ -799,7 +883,7 @@ func handle_key(code: Key) -> void:
 				var from := Vector2(camera.position.x,camera.position.z)
 				var destination := Vector2(local_candidate.x,local_candidate.z)
 				if camera.position.distance_to(local_candidate) > .50 and local_candidate.y == 1.5 \
-						and joystick_position(from,destination).is_equal_approx(destination):
+						and procedural.segment_clear(from,destination):
 					begin_route(PackedVector3Array([camera.position,local_candidate]),true)
 			elif place == Place.CROSSING:
 				begin_route(PackedVector3Array([camera.position,local_candidate]),true)
@@ -826,6 +910,8 @@ func handle_key(code: Key) -> void:
 				panel.stopped = false
 				walk_turn = .53 if not Ajustes.reduced_motion else 0.0
 				panel.queue_redraw()
+			elif passage_end >= 0:
+				travel(place,true)
 			elif not history.is_empty():
 				travel(history.back(),true)
 			elif code == KEY_ESCAPE:
@@ -837,7 +923,7 @@ func handle_key(code: Key) -> void:
 	if available.has(code):
 		travel(available[code])
 	elif procedural != null:
-		if code == KEY_G and place == procedural.exit_room and not escaped:
+		if code == KEY_G and passage_end < 0 and place == procedural.exit_room and not escaped:
 			escaped = true
 			refresh()
 			open_menu()
@@ -870,15 +956,19 @@ func handle_key(code: Key) -> void:
 
 func _process(delta: float) -> void:
 	if not menu.visible and not chart.expanded:
-		manual_look = maxf(0,manual_look-delta)
+		if not joystick_active or procedural == null:
+			manual_look = maxf(0,manual_look-delta)
 		var stick_held := panel.stick.visible and panel.stick.dragging
+		var axis := panel.stick.axis() if stick_held else keyboard_axis()
 		var tick := minf(delta,.10)
+		if moving and procedural != null and not axis.is_zero_approx():
+			end_route()
 		if moving:
 			if stick_held:
 				look(panel.stick.axis()*LOOK_SPEED*tick)
 			advance_route(tick)
-		elif stick_held and tick > 0.0:
-			advance_joystick(tick)
+		elif not axis.is_zero_approx() and tick > 0.0:
+			advance_joystick(tick,axis)
 		else:
 			stop_joystick()
 		if companion != null and not escaped:

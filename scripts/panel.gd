@@ -146,7 +146,11 @@ func configure(text: String, choices: Array, returning: bool, names := {}) -> vo
 	options = choices
 	option_names = names
 	at_crossing = not returning
-	close_wheel()
+	if stick.dragging or (gesture == Gesture.SCENE and pointer != NO_POINTER):
+		clear_confirmation()
+		queue_redraw()
+	else:
+		close_wheel()
 	show()
 
 func close_wheel() -> void:
@@ -160,7 +164,10 @@ func close_wheel() -> void:
 func set_travel(active: bool) -> void:
 	in_travel = active
 	stopped = false
-	close_wheel()
+	if not active and stick.dragging:
+		queue_redraw()
+	else:
+		close_wheel()
 
 func edge_box(offset: float, top: float, dimensions: Vector2, on_hand: bool) -> Rect2:
 	var left := left_handed == on_hand
@@ -302,6 +309,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if pointer == event.index:
 			move_pointer(event.position)
+		elif stick.dragging:
+			look_dragged.emit(event.relative * .005)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:

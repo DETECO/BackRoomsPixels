@@ -19,7 +19,7 @@ Las pisadas se sincronizan con la distancia recorrida durante cada desplazamient
 Juega en vertical. **VHS vintage**, **VHS moderno** y **Moderno nítido** cambian la imagen y el HUD. El engranaje abre **Ajustes**.
 
 - Con doble toque, arrastra para mirar. Toca una abertura, la caja o la foto para resaltarla y repite sobre el mismo objetivo. En el cruce, el suelo del área central permite un desplazamiento corto.
-- Con el joystick virtual, mantén el pulgar y desplázalo en la dirección deseada. La distancia al centro regula la velocidad. Puedes moverte dentro de la sala y elegir un recorrido con **Acción**. Durante un recorrido guiado también puedes usar el joystick para mirar.
+- Con el joystick virtual, mantén el pulgar y desplázalo en la dirección deseada. La distancia al centro regula la velocidad. En una partida generada puedes cruzar pasillos sin soltar el mando, mirar con otro dedo y detenerte al soltar. Mover el mando cancela la ruta guiada. El mapa original conserva los recorridos de **Acción** y el control de mirada durante los trayectos.
 - **Acción** reúne las rutas y los objetos disponibles. En ambos modos puedes volver por el camino anterior o escuchar la caja desde este botón.
 - **Sigilo**, **Caminar** y **Correr** ajustan velocidad y pisadas. **Parar** detiene un recorrido y **Regresar** invierte el tramo en curso. El indicador **Ruido** responde a pisadas y acciones del jugador. El cardiograma muestra actividad temporal junto al porcentaje de cordura.
 
@@ -36,6 +36,7 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | Control | Acción |
 | --- | --- |
 | Arrastrar con el botón izquierdo | Mirar alrededor |
+| W / A / S / D | Movimiento continuo en mapas generados. La dirección se toma al iniciar el movimiento. |
 | ← ↑ → | Recorrer el pasillo elegido |
 | ↓ o Esc | Volver al cruce |
 | Tab | Ampliar o cerrar el mapa. X o Esc también lo cierran |
@@ -45,7 +46,7 @@ Importa `project.godot` en Godot 4.7.2 y pulsa F5. Usa el renderizador Forward+ 
 | 1 / 2 | Escuchar / abrir la caja |
 | G | Recoger la fotografía en el archivo |
 | R | Alternar caminar, correr y sigilo |
-| Espacio | Detener o seguir durante un tramo |
+| Espacio | Cancelar el trayecto en mapas generados. Pausar o seguir en el original. |
 | C / V / B | Caminar / correr / sigilo |
 | I | Mostrar u ocultar Acción |
 | O | Abrir Ajustes |
@@ -57,13 +58,13 @@ La caja permanece abierta durante la partida. Recarga la página o reinicia la e
 
 Desde la web, pasa una semilla entera con `?semilla=42`. En Godot, arranca con `godot --path . -- --semilla=42`. El menú inicial y los controles son los habituales. Al omitir la semilla, se abre el mapa diseñado a mano.
 
-**Nueva partida** crea un Nivel 0 con una semilla al azar. **Continuar partida guardada** recupera la última partida desde el almacenamiento local del dispositivo. El guardado registra la última posición segura dentro de una sala, la mirada y los caminos recorridos. Las semillas 42 y 117 conservan su distribución anterior. Las partidas abiertas directamente por URL tienen su propio recorrido y no alteran el guardado.
+**Nueva partida** crea un Nivel 0 con una semilla al azar. **Continuar partida guardada** recupera la última partida desde el almacenamiento local del dispositivo. El guardado registra la posición en la sala o el pasillo, la mirada y los caminos recorridos. Las semillas 42 y 117 conservan su distribución anterior. Las partidas abiertas directamente por URL tienen su propio recorrido y no alteran el guardado.
 
 **Introducir código** inicia una partida reproducible. Por ejemplo, `BRP-01-6000-032C` abre la semilla 98 del generador 2 con compañero. El botón **Copiar** del menú de pausa comparte el inicio. Para recuperar decisiones, posición y descubrimientos, usa **Continuar partida guardada**. Si el navegador restringe el portapapeles, puedes copiar el texto manualmente. Iniciar por código requiere confirmar el reemplazo de cualquier guardado existente.
 
 El formato BRP-01 codifica la semilla de 31 bits, la revisión del generador (1 o 2) y la presencia inicial del compañero, con un carácter de control para detectar errores de transcripción. Conserva el orden de generación de C2.1 para el plano, la humedad, las luces, los pilares, la salida y las posiciones reservadas. La semilla condiciona los posibles sucesos, pero las respuestas y el recorrido pueden cambiarlos. La identidad futura dispone de una semilla aparte. Los enlaces antiguos con `?semilla=` siguen siendo demostraciones sin guardado.
 
-Cada semilla genera salas de distinto tamaño, pasillos reversibles y reservas de posición para futuras mecánicas. Usa **Acción** o doble toque en un umbral para viajar. El joystick permite explorar dentro de la sala y el mapa muestra las salas visitadas y los pasillos seleccionados. La puerta clara de una sala lejana permite salir del Nivel 0.
+Cada semilla genera salas de distinto tamaño, pasillos reversibles y reservas de posición para futuras mecánicas. Usa **Acción** o doble toque en un umbral para viajar. Puedes explorar libremente con el joystick o WASD. El mapa muestra las salas visitadas y los pasillos recorridos. La puerta clara de una sala lejana permite salir del Nivel 0.
 
 Comprueba la generación y la escena con `godot --headless --path . --script tests/b1_semillas.gd -- --semilla=42`. Para comprobar el mapa original, ejecuta la misma prueba con `--solo-escena` como único argumento de usuario.
 
