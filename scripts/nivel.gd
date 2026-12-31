@@ -1,6 +1,7 @@
 extends Node3D
 
 const ROOMS := preload("res://scripts/escenario.gd")
+const SAVE := preload("res://scripts/partida_local.gd")
 const GENERATED := preload("res://scripts/plano_procedural.gd")
 const PLAN := preload("res://scripts/plano.gd")
 const Place = PLAN.Place
@@ -43,6 +44,10 @@ const CLUES := {
 @onready var camera: Camera3D = $Camara
 @onready var torch: SpotLight3D = $Camara/Linterna
 
+static var next_snapshot: Dictionary = {}
+var snapshot: Dictionary = {}
+var uses_save := false
+var escaped := false
 var procedural: GENERATED
 var place: int = Place.CROSSING
 var history: Array[int] = []
@@ -83,6 +88,13 @@ var pulse := 67.0
 var alarm := 0.0
 
 func _enter_tree() -> void:
+	if not next_snapshot.is_empty():
+		snapshot = next_snapshot
+		next_snapshot = {}
+		uses_save = true
+		procedural = GENERATED.new(snapshot["semilla"],snapshot["generador"])
+		$Salas.procedural = procedural
+		return
 	var seed_text := ""
 	if OS.has_feature("web"):
 		var value: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('semilla')")
@@ -110,6 +122,8 @@ func _ready() -> void:
 		camera.position = procedural.stop(GENERATED.START)
 		chart.procedural = procedural
 		steps.procedural = procedural
+		if uses_save:
+			restore_snapshot()
 		for node in [$Panel0,$Panel1,$Luz0,$Luz1]:
 			node.hide()
 	add_dust()
@@ -139,6 +153,8 @@ func _ready() -> void:
 	refresh()
 	add_child(menu)
 	menu.play_requested.connect(resume)
+	menu.new_requested.connect(new_game)
+	menu.saved_requested.connect(continue_saved)
 	menu.audition_requested.connect(steps.preview)
 	menu.room_requested.connect(steps.preview_room)
 	panel.safe_layout_changed.connect(menu.set_safe_bounds)
@@ -149,6 +165,8 @@ func _ready() -> void:
 	pulse_player.stream = heartbeat()
 	add_child(pulse_player)
 	open_menu()
+	if uses_save:
+		resume()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
 	var part := MeshInstance3D.new()
@@ -246,7 +264,91 @@ func pulse_light() -> void:
 		await get_tree().create_timer(0.37).timeout
 	listening = false
 
+func new_game() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var fresh := rng.randi_range(1,2147483647)
+	var previous: int = SAVE.read().get("semilla",-1)
+	while fresh == previous:
+		fresh = rng.randi_range(1,2147483647)
+	switch_game({"semilla":fresh,"generador":GENERATED.VERSION})
+
+func continue_saved() -> void:
+	var saved := SAVE.read()
+	if not saved.is_empty():
+		switch_game(saved)
+
+func switch_game(saved: Dictionary) -> void:
+	next_snapshot = saved
+	get_tree().reload_current_scene()
+
+func restore_snapshot() -> void:
+	# A damaged snapshot falls back to safe values on the same map.
+	var history_value: Variant = snapshot.get("historial",[])
+	var destination: Variant = snapshot.get("sala",0)
+	var valid_route := history_value is Array and typeof(destination) == TYPE_INT
+	var previous := -1
+	if valid_route:
+		var chain: Array = history_value.duplicate()
+		chain.append(destination)
+		valid_route = chain.front() == GENERATED.START
+		for room in chain:
+			if typeof(room) != TYPE_INT or room < 0 or room >= procedural.rooms.size() \
+					or (previous >= 0 and not procedural.neighbors[previous].has(room)):
+				valid_route = false
+				break
+			previous = room
+	if valid_route:
+		history.assign(history_value)
+		place = destination
+	camera.position = procedural.stop(place)
+	var position: Variant = snapshot.get("posicion")
+	if position is Vector3 and position.is_finite():
+		var center := Vector2(camera.position.x,camera.position.z)
+		var point := Vector2(position.x,position.z)
+		if joystick_clear(center,point):
+			camera.position = Vector3(point.x,1.5,point.y)
+	var rotation: Variant = snapshot.get("mirada")
+	if rotation is Vector3 and rotation.is_finite():
+		camera.rotation = Vector3(clampf(rotation.x,-1.2,1.2),wrapf(rotation.y,-PI,PI),0)
+	var discovered: Variant = snapshot.get("descubiertas",[])
+	if discovered is Array:
+		for room in discovered:
+			if typeof(room) == TYPE_INT and room >= 0 and room < procedural.rooms.size():
+				chart.visited[room] = true
+	chart.visited[place] = true
+	var routes: Variant = snapshot.get("caminos",[])
+	if routes is Array:
+		for edge in routes:
+			if edge is Vector2i and procedural.corridors.has(edge) and (chart.visited.has(edge.x) or chart.visited.has(edge.y)):
+				chart.traversed[edge] = true
+	var saved_sanity: Variant = snapshot.get("cordura",100)
+	if typeof(saved_sanity) == TYPE_INT:
+		chart.sanity = clampi(saved_sanity,0,100)
+	torch.visible = snapshot.get("linterna",true) == true
+	panel.light_on = torch.visible
+	var saved_gait: Variant = snapshot.get("marcha",0)
+	if typeof(saved_gait) == TYPE_INT:
+		set_gait(clampi(saved_gait,0,SPEEDS.size()-1))
+	escaped = snapshot.get("salida",false) == true
+
+func save_game() -> void:
+	if not uses_save or moving:
+		return
+	var result := SAVE.write({
+		"semilla":procedural.seed_value,"generador":procedural.version,
+		"sala":place,"posicion":camera.position,"mirada":camera.rotation,"historial":history,
+		"descubiertas":chart.visited.keys(),"caminos":chart.traversed.keys(),
+		"cordura":chart.sanity,"linterna":torch.visible,"marcha":gait,"salida":escaped,
+	})
+	if result != OK:
+		push_warning("No se pudo guardar la partida local: "+error_string(result))
+
 func open_menu() -> void:
+	save_game()
+	menu.saved.visible = not uses_save and not SAVE.read().is_empty()
+	menu.status.text = "Salida encontrada"
+	menu.status.visible = escaped
 	stop_joystick()
 	pulse_player.stop()
 	panel.hide()
@@ -360,6 +462,8 @@ func scene_action(point: Vector2) -> Key:
 			targets[code] = route_target(code,available[code])
 		if not history.is_empty():
 			targets[KEY_DOWN] = route_target(KEY_DOWN,history.back())
+		if procedural != null and place == procedural.exit_room and not escaped:
+			targets[KEY_G] = procedural.exit_target()
 		if procedural == null and place == Place.ARCHIVE and not photo_taken:
 			targets[KEY_G] = PHOTO_TARGET
 		if procedural == null and place in [Place.CROSSING,Place.CASE]:
@@ -403,6 +507,9 @@ func refresh() -> void:
 		if not history.is_empty():
 			choices.append(KEY_DOWN)
 			names[KEY_DOWN] = "Regresar"
+		if place == procedural.exit_room and not escaped:
+			choices.append(KEY_G)
+			names[KEY_G] = "Salir"
 		panel.configure("",choices,true,names)
 		return
 	if place == Place.CASE:
@@ -434,6 +541,8 @@ func travel(target: int, returning := false) -> void:
 		route.insert(0,camera.position)
 	travel_target = target
 	travel_back = returning
+	if procedural != null:
+		chart.traversed[GENERATED.edge(place,target)] = true
 	begin_route(route,false)
 
 func begin_route(route: PackedVector3Array, local: bool) -> void:
@@ -483,6 +592,8 @@ func advance_route(delta: float) -> void:
 
 func end_route() -> void:
 	if direction > 0 and not local_walk:
+		if procedural != null:
+			chart.traversed[GENERATED.edge(place,travel_target)] = true
 		if travel_back:
 			history.pop_back()
 		else:
@@ -499,6 +610,7 @@ func end_route() -> void:
 	stopped = false
 	panel.set_travel(false)
 	refresh()
+	save_game()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
@@ -540,6 +652,8 @@ func player_step(damp: bool) -> void:
 	noise = maxf(noise,([.46,.83,.22][gait]+(.13 if damp else 0.0))*stride_strength)
 
 func stop_joystick() -> void:
+	if joystick_active:
+		save_game()
 	joystick_active = false
 	joystick_velocity = 0.0
 
@@ -671,6 +785,10 @@ func handle_key(code: Key) -> void:
 	if available.has(code):
 		travel(available[code])
 	elif procedural != null:
+		if code == KEY_G and place == procedural.exit_room and not escaped:
+			escaped = true
+			refresh()
+			open_menu()
 		return
 	elif place == Place.CROSSING and code == KEY_E:
 		travel(Place.CASE)

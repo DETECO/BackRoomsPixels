@@ -6,8 +6,13 @@ const CLEARANCE := .23
 const CARDINALS := [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]
 const BOARD := Rect2i(-2,-3,5,6)
 const START := 0
+const VERSION := 2
 
 var seed_value: int
+var version: int
+var tags: Array[Dictionary] = []
+var exit_room: int
+var exit_wall: Vector2i
 var rooms: Array[Rect2i] = []
 var centers: Array[Vector2i] = []
 var neighbors: Array[PackedInt32Array] = []
@@ -17,15 +22,23 @@ var columns: Array[Vector2] = []
 var damp_rooms: Array[int] = []
 var reserved: Dictionary[String,Vector3] = {}
 
-func _init(value: int) -> void:
+func _init(value: int, revision := 0) -> void:
 	seed_value = value
+	version = revision if revision != 0 else (1 if value in [42,117] else VERSION)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = value
 	var slots: Dictionary[Vector2i,int] = {}
 	add_room(Vector2i.ZERO,slots,rng)
 	add_room(Vector2i.UP,slots,rng)
 	connect_rooms(0,1)
-	var count := rng.randi_range(8,10)
+	var count := rng.randi_range(8,10) if version == 1 else rng.randi_range(11,13)
+	if version >= 2:
+		var side := Vector2i.RIGHT if rng.randi_range(0,1) == 0 else Vector2i.LEFT
+		var near := add_room(side,slots,rng)
+		var far := add_room(side+Vector2i.UP,slots,rng)
+		connect_rooms(0,near)
+		connect_rooms(near,far)
+		connect_rooms(far,1)
 	while rooms.size() < count:
 		var frontier: Array[Vector2i] = []
 		for slot in slots:
@@ -60,10 +73,69 @@ func _init(value: int) -> void:
 		reserved[kind] = stop(marker_rooms[choice])+Vector3(2,0,-2)
 		marker_rooms.remove_at(choice)
 
+	build_tags()
+	find_exit()
+
+func build_tags() -> void:
+	for room in rooms.size():
+		var size := rooms[room].size
+		var module := "sala"
+		if neighbors[room].size() == 3:
+			module = "interseccion"
+		elif neighbors[room].size() == 1:
+			module = "callejon"
+		elif mini(size.x,size.y) <= 6:
+			module = "estrecha"
+		elif size.x*size.y >= 140:
+			module = "ancha"
+		var stop_at := stop(room)
+		if reserved["anomalia"].distance_to(stop_at) < 3.0:
+			module = "rara"
+		var damp := damp_rooms.has(room)
+		tags.append({
+			"modulo": module,
+			"luz": "tenue" if module == "rara" else "fluorescente",
+			"humedad": "humeda" if damp else "seca",
+			"superficie": "moqueta",
+			"acustica": "amplia" if size.x*size.y >= 120 else "contenida",
+		})
+
+func find_exit() -> void:
+	var distances := {START:0}
+	var queue: Array[int] = [START]
+	var index := 0
+	while index < queue.size():
+		var room := queue[index]
+		index += 1
+		for other in neighbors[room]:
+			if not distances.has(other):
+				distances[other] = distances[room]+1
+				queue.append(other)
+	exit_room = queue.back()
+	for direction: Vector2i in CARDINALS:
+		var occupied := false
+		for other in neighbors[exit_room]:
+			occupied = occupied or direction_to(exit_room,other) == direction
+		if not occupied:
+			exit_wall = direction
+			break
+
+func exit_target() -> AABB:
+	# Place the threshold against an unused wall, inside the walkable side.
+	var point := Vector2(centers[exit_room]+exit_wall*rooms[exit_room].size/2)-Vector2(exit_wall)*.16
+	var size := Vector2(.12,1.18) if exit_wall.x else Vector2(1.18,.12)
+	return AABB(Vector3(point.x-size.x/2,.10,point.y-size.y/2),Vector3(size.x,2.0,size.y))
+
 func add_room(slot: Vector2i, slots: Dictionary[Vector2i,int], rng: RandomNumberGenerator) -> int:
 	var id := rooms.size()
 	var center := slot*SPACING
 	var shape := Vector2i(rng.randi_range(4,7),rng.randi_range(4,7))*2
+	if version >= 2 and id != START:
+		var kind := rng.randi_range(0,3)
+		match kind:
+			0: shape = Vector2i(6,14)
+			1: shape = Vector2i(14,6)
+			2: shape = Vector2i(14,14)
 	rooms.append(Rect2i(center-shape/2,shape))
 	centers.append(center)
 	neighbors.append(PackedInt32Array())
@@ -71,7 +143,7 @@ func add_room(slot: Vector2i, slots: Dictionary[Vector2i,int], rng: RandomNumber
 	if id != START:
 		if rng.randi_range(0,2) == 0:
 			damp_rooms.append(id)
-		if rng.randi_range(0,1) == 0:
+		if rng.randi_range(0,1) == 0 and mini(shape.x,shape.y) >= 8:
 			columns.append(Vector2(center)+Vector2(-2.8,2.8))
 	return id
 

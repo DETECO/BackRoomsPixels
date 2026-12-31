@@ -46,16 +46,26 @@ func _ready() -> void:
 
 	if procedural != null:
 		cells = procedural.cells
-		for rect in procedural.footprints():
-			build_room(rect)
+		var dry_carpet := surface(1)
+		dry_carpet.set_shader_parameter("damp_mode",1)
+		var wet_carpet := surface(1)
+		wet_carpet.set_shader_parameter("damp_mode",2)
+		for room in procedural.rooms.size():
+			build_room(procedural.rooms[room],wet_carpet if procedural.damp_rooms.has(room) else dry_carpet)
+		for rect in procedural.corridors.values():
+			build_room(rect,dry_carpet)
 		for point in procedural.columns:
 			add_column(point)
 		for rect in procedural.footprints():
 			var center := Vector2(rect.get_center())
-			fixture(Vector3(center.x,2.96,center.y))
+			var room := procedural.room_at(center)
+			var energy := .85 if room >= 0 and procedural.tags[room]["luz"] == "tenue" else 1.5
+			fixture(Vector3(center.x,2.96,center.y),energy)
 			if rect.size.length() >= 14:
 				var offset := Vector2(2.5,0) if rect.size.x > rect.size.y else Vector2(0,2.5)
-				fixture(Vector3(center.x+offset.x,2.96,center.y+offset.y))
+				fixture(Vector3(center.x+offset.x,2.96,center.y+offset.y),energy)
+		var gate := procedural.exit_target()
+		block(gate.get_center(),gate.size,finish(Color("ddd6bd")))
 		return
 	var footprints := PLAN.ROOMS.values()
 	footprints.append(PLAN.PASSAGE)
@@ -80,10 +90,10 @@ func surface(kind: int) -> ShaderMaterial:
 	material.set_shader_parameter("surface_kind",kind)
 	return material
 
-func build_room(rect: Rect2i) -> void:
+func build_room(rect: Rect2i, floor_material: Material = null) -> void:
 	var middle := Vector2(rect.get_center()) + Vector2(rect.size.x % 2,rect.size.y % 2) * .5
 	var dimensions := Vector3(rect.size.x,.10,rect.size.y)
-	block(Vector3(middle.x,-.05,middle.y),dimensions,carpet)
+	block(Vector3(middle.x,-.05,middle.y),dimensions,carpet if floor_material == null else floor_material)
 	block(Vector3(middle.x,HEIGHT+.05,middle.y),dimensions,ceiling)
 	wall_edge(rect.position.x,rect.end.x,rect.position.y,-1,true)
 	wall_edge(rect.position.x,rect.end.x,rect.end.y,1,true)
@@ -115,7 +125,7 @@ func block(at: Vector3, dimensions: Vector3, material: Material, parent: Node3D 
 	node.position = at
 	(self if parent == null else parent).add_child(node)
 
-func fixture(at: Vector3) -> void:
+func fixture(at: Vector3, energy := 1.5) -> void:
 	var panel := MeshInstance3D.new()
 	panel.mesh = panel_mesh
 	panel.position = at
@@ -123,7 +133,7 @@ func fixture(at: Vector3) -> void:
 	var light := OmniLight3D.new()
 	light.position = at - Vector3(0,.32,0)
 	light.light_color = Color(.91,.95,.80) if at.x > 8 else Color(1,.90,.63)
-	light.light_energy = 1.5
+	light.light_energy = energy
 	light.omni_range = 6.8
 	add_child(light)
 

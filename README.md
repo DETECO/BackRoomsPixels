@@ -57,7 +57,9 @@ La caja permanece abierta durante la partida. Recarga la página o reinicia la e
 
 Desde la web, pasa una semilla entera con `?semilla=42`. En Godot, arranca con `godot --path . -- --semilla=42`. El menú inicial y los controles son los habituales. Al omitir la semilla, se abre el mapa diseñado a mano.
 
-Cada semilla genera salas de distinto tamaño, pasillos reversibles y reservas de posición para futuras mecánicas. Usa **Acción** o doble toque en un umbral para viajar. El joystick permite explorar dentro de la sala y el mapa muestra las salas visitadas y sus conexiones inmediatas.
+**Nueva partida** crea un Nivel 0 con una semilla al azar. **Continuar partida guardada** recupera la última partida desde el almacenamiento local del dispositivo. El guardado registra la última posición segura dentro de una sala, la mirada y los caminos recorridos. Las semillas 42 y 117 conservan su distribución anterior. Las partidas abiertas directamente por URL tienen su propio recorrido y no alteran el guardado.
+
+Cada semilla genera salas de distinto tamaño, pasillos reversibles y reservas de posición para futuras mecánicas. Usa **Acción** o doble toque en un umbral para viajar. El joystick permite explorar dentro de la sala y el mapa muestra las salas visitadas y los pasillos seleccionados. La puerta clara de una sala lejana permite salir del Nivel 0.
 
 Comprueba la generación y la escena con `godot --headless --path . --script tests/b1_semillas.gd -- --semilla=42`. Para comprobar el mapa original, ejecuta la misma prueba con `--solo-escena` como único argumento de usuario.
 

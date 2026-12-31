@@ -1,5 +1,7 @@
 extends Control
 
+signal new_requested
+signal saved_requested
 signal play_requested
 signal audition_requested(damp: bool)
 signal room_requested(large: bool)
@@ -18,6 +20,9 @@ var picture_buttons: Array[Button] = []
 var confirmation := CheckButton.new()
 var reduced := CheckButton.new()
 var heartbeat_slider := HSlider.new()
+var confirm_new := ConfirmationDialog.new()
+var status := Label.new()
+var saved := Button.new()
 var enter := Button.new()
 var adjust := Button.new()
 var swap_hand := CheckButton.new()
@@ -74,6 +79,22 @@ func build_home() -> void:
 	title.add_theme_color_override("font_color",AMBER)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	home.add_child(title)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status.hide()
+	home.add_child(status)
+	saved.text = "Continuar partida guardada"
+	saved.custom_minimum_size.y = 48
+	saved.pressed.connect(saved_requested.emit)
+	saved.hide()
+	home.add_child(saved)
+	confirm_new.title = "Nueva partida"
+	confirm_new.dialog_text = "Se reemplazará la partida guardada."
+	confirm_new.ok_button_text = "Empezar"
+	confirm_new.cancel_button_text = "Cancelar"
+	confirm_new.confirmed.connect(new_requested.emit)
+	add_child(confirm_new)
+	var fresh := button("Nueva partida",request_new)
+	home.add_child(fresh)
 	enter.custom_minimum_size.y = 54
 	enter.pressed.connect(play_requested.emit)
 	home.add_child(enter)
@@ -81,6 +102,12 @@ func build_home() -> void:
 	adjust.custom_minimum_size.y = 48
 	adjust.pressed.connect(show_settings)
 	home.add_child(adjust)
+
+func request_new() -> void:
+	if preload("res://scripts/partida_local.gd").read().is_empty():
+		new_requested.emit()
+	else:
+		confirm_new.popup_centered()
 
 func build_settings() -> void:
 	var title := Label.new()

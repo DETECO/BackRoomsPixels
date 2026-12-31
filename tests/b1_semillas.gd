@@ -15,8 +15,8 @@ func check(condition: bool, message: String) -> void:
 		printerr(message)
 
 func verify_seed(value: int, chart: Control) -> String:
-	var plan := GENERATED.new(value)
-	var replay := GENERATED.new(value)
+	var plan := GENERATED.new(value,1)
+	var replay := GENERATED.new(value,1)
 	var prefix := "Semilla %d: " % value
 	check(plan.rooms == replay.rooms and plan.neighbors == replay.neighbors and plan.corridors == replay.corridors
 		and plan.cells == replay.cells and plan.columns == replay.columns and plan.reserved == replay.reserved
@@ -69,10 +69,13 @@ func verify_seed(value: int, chart: Control) -> String:
 	check(marks.size()==3,prefix+"reservas en módulos distintos")
 	chart.procedural = plan
 	chart.visited = {0:true}
+	chart.traversed.clear()
 	var view: Dictionary = chart.procedural_footprints()
-	check(view.size() == 1+2*plan.neighbors[0].size() and view[plan.rooms[0]],prefix+"mapa inicial según vecindad real")
+	check(view.size() == 1 and view[plan.rooms[0]],prefix+"mapa inicial según vecindad real")
 	for room in reached:
 		chart.discover(room)
+	for edge in plan.corridors:
+		chart.traversed[edge] = true
 	view = chart.procedural_footprints()
 	var matches := view.size() == plan.footprints().size()
 	for footprint in plan.footprints():

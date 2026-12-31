@@ -1,6 +1,7 @@
 shader_type spatial;
 
 uniform int surface_kind;
+uniform int damp_mode = 0;
 varying vec3 world;
 varying vec3 world_normal;
 
@@ -43,7 +44,7 @@ void fragment() {
 	} else if (surface_kind == 1) {
 		color = vec3(.43,.36,.195) * (.83 + .22*mottling(uv*.68) + .11*grain(floor(uv*51.)));
 		vec2 damp_edge = min(uv - vec2(-2.,-24.),vec2(8.,-15.) - uv);
-		float damp = smoothstep(0.,1.25,min(damp_edge.x,damp_edge.y));
+		float damp = damp_mode == 0 ? smoothstep(0.,1.25,min(damp_edge.x,damp_edge.y)) : float(damp_mode == 2);
 		color *= mix(1.,.72 + .22*mottling(uv*2.9),damp);
 		ROUGHNESS = mix(.91,.69,damp);
 	} else {

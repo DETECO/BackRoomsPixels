@@ -16,6 +16,7 @@ const GENERATED := preload("res://scripts/plano_procedural.gd")
 const PLAN := preload("res://scripts/plano.gd")
 
 var procedural: GENERATED
+var traversed: Dictionary[Vector2i,bool] = {}
 var expanded := false
 var visited := {PLAN.Place.CROSSING: true}
 var sanity := 100
@@ -151,8 +152,9 @@ func procedural_footprints() -> Dictionary[Rect2i,bool]:
 		footprints[procedural.rooms[room]] = true
 		for neighbor in procedural.neighbors[room]:
 			var explored := visited.has(neighbor)
-			footprints[procedural.rooms[neighbor]] = explored
-			footprints[procedural.corridors[GENERATED.edge(room,neighbor)]] = explored
+			var edge := GENERATED.edge(room,neighbor)
+			if traversed.has(edge):
+				footprints[procedural.corridors[edge]] = explored
 	return footprints
 
 func draw_procedural_plan(frame: Rect2) -> void:
