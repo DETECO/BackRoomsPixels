@@ -131,7 +131,7 @@ func build_side(s: int) -> void:
 	detail("ae7659",-.029*s,-.335,.036,.032,.074,.036)
 	finish(elbow)
 
-func animate(dt: float, distance: float, turn: float, talking: bool) -> void:
+func animate(dt: float, distance: float, turn: float, talking: bool, inspecting := false) -> void:
 	time += dt
 	var speed := distance/maxf(dt,.001)
 	var pace := clampf((speed-1.6)/2.4,0,1)
@@ -146,6 +146,8 @@ func animate(dt: float, distance: float, turn: float, talking: bool) -> void:
 	chest.position.y = .006*breath
 	chest.rotation = Vector3(.055+.06*motion+.035*speaking+.009*breath,.10*sway,-.03*sway)
 	head.rotation = Vector3(.048+.03*speaking*sin(time*5)-.05*motion,clampf(turn,-.45,.45)+.068*sin(time*1.7),-.055*speaking)
+	if inspecting:
+		head.rotation.x -= .47*clampf(1.0-motion,0,1)
 	for i in 2:
 		var side := -1 if i == 0 else 1
 		var t := fmod(stride+.5*i,1.0)

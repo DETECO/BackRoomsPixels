@@ -705,7 +705,7 @@ func _draw() -> void:
 		themed_plate(response)
 		hud_label(response.get_center(),companion.reaction,HUD.INK[Ajustes.picture],14)
 	elif not id.is_empty():
-		var words: Array = companion.LINES[id]
+		var words: Array = companion.GRAPH.NODES[id].text
 		var area := reply_bounds(0)
 		var title := Rect2(area.position-Vector2(0,34),Vector2(area.size.x*2+GAP,31))
 		themed_plate(title)

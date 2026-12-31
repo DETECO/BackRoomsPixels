@@ -351,6 +351,10 @@ func save_encounter() -> void:
 	var saved := SAVE.read()
 	if saved.get("semilla") == procedural.seed_value and saved.get("encuentro") is Dictionary:
 		var current := companion.snapshot()
+		# Conservar un solo instante de navegación al volver a la sala segura.
+		if current.objetivo != "seguir" or saved.encuentro.get("objetivo","seguir") != "seguir":
+			for field in ["objetivo","paso","ritmo","demora","quietud","explorada","informe","conocidas"]:
+				current[field] = saved.encuentro.get(field,current[field])
 		for field in ["cuerpo","angulo","huellas","tramos","direccion","giro"]:
 			current[field] = saved.encuentro[field]
 		saved.encuentro = current

@@ -2,12 +2,17 @@ extends Node3D
 
 # Encuentro temporal de C1. Presentación articulada sin colisión.
 const GEN := preload("res://scripts/plano_procedural.gd")
-const LINES := {
-	"despertar":["Te desmayaste. ¿Me oyes?", "Sí. Gracias", "¿Dónde estamos?"],
-	"ruido":["¿Oíste eso detrás de mí?", "Espera un poco", "Sigue conmigo"],
-	"ruta":["Hay otro camino. ¿Vamos juntos?", "Vamos juntos", "Voy por mi cuenta"],
-	"aviso":["¡Espera! No te veo bien.", "Aquí estoy", "Te espero adelante"],
-}
+const GRAPH := preload("res://scripts/dialogos.gd")
+var flags := {}
+var destination := "ruido"
+var known := {0:true}
+var goal := "seguir"
+var scout_room := -1
+var idle := 0.0
+var pause := 0.0
+var waypoint := Vector2.ZERO
+var report := ""
+var scout_speed := 0.0
 var plan: GEN
 var replies := {}
 var reaction := ""
@@ -35,6 +40,17 @@ func setup(layout: GEN, data: Dictionary) -> void:
 		ask("despertar")
 	else:
 		replies = data.get("respuestas",{}).duplicate()
+		flags = data.get("marcas",{}).duplicate()
+		destination = data.get("destino","aviso" if replies.has("ruta") else ("ruta" if replies.has("ruido") else "ruido"))
+		known = data.get("conocidas",{0:true}).duplicate()
+		goal = data.get("objetivo","seguir")
+		scout_room = data.get("explorada",-1)
+		pause = data.get("demora",0.0)
+		idle = data.get("quietud",0.0)
+		waypoint = data.get("paso",Vector2.ZERO)
+		report = data.get("informe","")
+		scout_speed = data.get("ritmo",0.0)
+		reaction = data.get("frase","")
 		trust = data.get("confianza",0)
 		separation = data.get("separacion","")
 		crossings = data.get("tramos",0)
@@ -53,12 +69,17 @@ func setup(layout: GEN, data: Dictionary) -> void:
 		body.animate(0,0,0,false)
 
 func snapshot() -> Dictionary:
-	return {"respuestas":replies.duplicate(),"confianza":trust,"separacion":separation,
+	return {"marcas":flags.duplicate(),"destino":destination,"conocidas":known.duplicate(),
+		"objetivo":goal,"explorada":scout_room,"demora":pause,"quietud":idle,
+		"paso":waypoint,"informe":report,"ritmo":scout_speed,"frase":reaction,
+		"respuestas":replies.duplicate(),"confianza":trust,"separacion":separation,
 		"tramos":crossings,"direccion":last_direction,"giro":turned,"espera":waiting,
 		"pausa":delay,"pregunta":question,"tiempo":remaining,"cuerpo":position,
 		"angulo":rotation.y,"huellas":trail.duplicate()}
 
 func ask(id: String) -> void:
+	if not GRAPH.available(id,replies):
+		return
 	question = id
 	remaining = 10.0
 	changed.emit()
@@ -70,16 +91,16 @@ func answer(choice: int) -> void:
 	replies[id] = choice # 0 registra silencio, nunca una decisión por el jugador.
 	question = ""
 	delay = 1.6
-	if (choice == 1 and id != "ruido") or (choice == 2 and id == "ruido"):
-		trust += 1
-	if choice != 0:
-		match id:
-			"despertar": reaction = "Despacio. Te ayudo." if choice == 1 else "No sé. Antes había una escalera."
-			"ruido": reaction = "Me quedo aquí un momento." if choice == 1 else "Voy detrás de ti."
-			"ruta": reaction = "No nos perdamos de vista." if choice == 1 else "Está bien. Me quedo aquí."
-			"aviso": reaction = "Ya te veo." if choice == 1 else "¡No te alejes!"
-	if id == "ruido" and choice == 1:
-		waiting = 4.0
+	var edge: Dictionary = GRAPH.NODES[id].branches[choice]
+	destination = edge.to
+	trust += edge.get("trust",0)
+	waiting = edge.get("wait",waiting)
+	reaction = edge.get("say","")
+	if edge.has("flag"):
+		flags[edge.flag] = true
+	if id == "hallazgo" and choice == 1:
+		reaction = report
+		delay = 3.6
 	changed.emit()
 
 func arrived(heading: Vector2i) -> void:
@@ -88,7 +109,7 @@ func arrived(heading: Vector2i) -> void:
 	last_direction = heading
 
 func reason() -> String:
-	if replies.get("ruta") == 2:
+	if flags.has("solo") or replies.get("ruta") == 2:
 		return "decision"
 	if not replies.has("aviso") or delay > 0:
 		return ""
@@ -115,13 +136,13 @@ func tick(dt: float, camera: Camera3D, visible_line: Callable, noise: float) -> 
 		remaining -= dt
 		if remaining <= 0 or gap > 13:
 			answer(0)
-	elif delay <= 0 and gap < 8:
-		if not replies.has("ruido") and ((noise > .1 and player.length() > 5) or crossings > 0):
-			ask("ruido")
-		elif crossings > 0 and replies.has("ruido") and not replies.has("ruta"):
-			ask("ruta")
-		elif replies.has("ruta") and replies.ruta != 2 and not replies.has("aviso"):
-			ask("aviso")
+	elif delay <= 0 and gap < 8 and goal == "seguir":
+		if destination == "hallazgo" and gap < 3.1 and clear_path(here,player):
+			ask(destination)
+		elif destination == "ruido" and ((noise > .1 and player.length() > 5) or crossings > 0):
+			ask(destination)
+		elif (destination == "ruta" and crossings > 0) or destination == "aviso":
+			ask(destination)
 
 	var why := reason()
 	var hidden := false
@@ -143,17 +164,29 @@ func tick(dt: float, camera: Camera3D, visible_line: Callable, noise: float) -> 
 		return
 	var movement := player-last_player if last_player.is_finite() else Vector2.ZERO
 	last_player = player
+	var room := plan.room_at(here)
+	if room >= 0:
+		known[room] = true
+	if goal == "seguir" and scout_room < 0 and crossings == 0 and destination == "ruido" and question.is_empty():
+		idle = idle+dt if player.length() < .45 and movement.is_zero_approx() and delay <= 0 else 0.0
+		if idle >= 2.0:
+			choose_goal(here,noise)
 	var next := yield_space(here,player,movement,dt)
-	if next == here and why.is_empty() and not (gap < 3.2 and movement.dot(here-player) > 0):
+	if goal != "seguir":
+		if next == here:
+			next = explore(here,player,dt)
+	elif next == here and why.is_empty() and not (gap < 3.2 and movement.dot(here-player) > 0):
 		next = follow(here,player,dt)
 	position = Vector3(next.x,0,next.y)
 	var travel := next-here
 	var facing := travel if travel.length() > .001 else player-next
+	if goal == "inspeccionar":
+		facing = Vector2(plan.centers[scout_room])-next
 	var turn := 0.0
 	if facing.length() > .0001:
 		turn = angle_difference(rotation.y,atan2(facing.x,facing.y))
 		rotation.y += clampf(turn*(1-exp(-dt*8)),-dt*4.5,dt*4.5)
-	body.animate(dt,travel.length(),turn,not question.is_empty() or not reaction.is_empty())
+	body.animate(dt,travel.length(),turn,not question.is_empty() or not reaction.is_empty(),goal == "inspeccionar")
 
 func clear_path(a: Vector2,b: Vector2) -> bool:
 	for i in range(1,ceili(a.distance_to(b)/.12)+1):
@@ -207,3 +240,92 @@ func follow(here: Vector2, player: Vector2, dt: float) -> Vector2:
 		return here
 	var step := here.move_toward(trail[0],dt*(3.2+trust*.32))
 	return step if clear_path(here,step) else here
+
+# Una salida corta desde el umbral. El punto intermedio evita pasar por el jugador.
+func choose_goal(here: Vector2, noise: float) -> void:
+	var best := 3.0 + noise*6 + trust*.4
+	for room in plan.neighbors[0]:
+		if known.has(room):
+			continue
+		var direction := Vector2(plan.direction_to(0,room))
+		if direction.y > 0:
+			continue # No cruzar el punto de despertar para investigar a espaldas del jugador.
+		var via := Vector2(1.4*direction.x,-1.6) if direction.x else Vector2(1.35,1.6*direction.y)
+		var target := Vector2(plan.centers[room])-direction*1.45
+		if not clear_path(here,via) or not clear_path(via,target):
+			continue
+		var score := 4.0 + (1.0 if room == 1 else 0.0)
+		if plan.tags[room].luz == "tenue":
+			score += 2.0 + trust
+		if plan.neighbors[room].size() == 3:
+			score += 1.5
+		if plan.tags[room].humedad == "humeda":
+			score += 1.3
+		if score > best:
+			best = score
+			scout_room = room
+			waypoint = via
+	idle = 0
+	if scout_room >= 0:
+		goal = "salir"
+		reaction = "Voy a mirar. Vuelvo enseguida."
+		delay = 1.9
+		trail.clear()
+		changed.emit()
+
+func explore(here: Vector2, player: Vector2, dt: float) -> Vector2:
+	var center := Vector2(plan.centers[scout_room])
+	var target := center-center.normalized()*1.45
+	var gap := here.distance_to(player)
+	# Mantener un camino de regreso aunque el jugador cambie de pasillo.
+	if trail.is_empty() or trail[-1].distance_to(player) > .3:
+		trail.append(player)
+	if goal == "inspeccionar":
+		pause -= dt
+		if pause > 0:
+			return here
+		goal = "volver"
+		changed.emit()
+	if goal == "volver" and gap <= 2.5 and clear_path(here,player):
+		goal = "seguir"
+		trail.clear()
+		if not report.is_empty():
+			destination = "hallazgo"
+		changed.emit()
+		return here
+	if goal == "salir" and here.distance_to(waypoint) < .04:
+		goal = "explorar"
+	if goal == "explorar" and here.distance_to(target) < .04:
+		known[scout_room] = true
+		var label: String = ["Oeste","Norte","Este","Sur"][GEN.CARDINALS.find(plan.direction_to(0,scout_room))]
+		var detail := "hay %d accesos." % plan.neighbors[scout_room].size() if plan.neighbors[scout_room].size() > 1 else "es un callejón."
+		if plan.tags[scout_room].humedad == "humeda":
+			detail = "hay humedad."
+		if plan.tags[scout_room].luz == "tenue":
+			detail = "la luz es débil."
+		report = "Al %s, %s" % [label.to_lower(),detail]
+		goal = "inspeccionar"
+		scout_speed = 0
+		pause = 2.2
+		changed.emit()
+		return here
+	if goal != "volver" and (player.length() > 3.5 or gap < 1.4):
+		goal = "volver"
+	var aim := target if goal == "explorar" else waypoint
+	if goal == "volver":
+		if clear_path(here,player):
+			aim = player
+		elif here.distance_to(waypoint) < .08:
+			goal = "seguir"
+			if not report.is_empty():
+				destination = "hallazgo"
+			changed.emit()
+			return here
+	if not clear_path(here,aim):
+		goal = "volver"
+		return here
+	var heading := aim-here
+	var turn := absf(angle_difference(rotation.y,atan2(heading.x,heading.y)))
+	var speed := minf(2.85,sqrt(10.0*heading.length()))
+	scout_speed = move_toward(scout_speed,speed if turn < .65 else .18,dt*5)
+	return here.move_toward(aim,scout_speed*dt)
