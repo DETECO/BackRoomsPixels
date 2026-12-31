@@ -79,3 +79,13 @@ Abre `http://127.0.0.1:3000/` en un navegador con WebGL 2. El perfil incluye la 
 ## Referencia visual
 
 ![Concepto de una decisión en el Nivel 0](art/nivel_0.png)
+
+### Caché del motor web
+
+Para generar la versión optimizada usa `./web/exportar.sh` con Python 3. El paso final identifica JS, PCK y WASM mediante SHA-256 y comprueba que el precargador siga siendo compatible. Publica juntos los archivos de la misma exportación. Si cambia la plantilla de Godot y falla el proceso, descarta esa exportación.
+
+En HTTPS o localhost, Cache Storage conserva solo el motor verificado. El navegador puede liberar esa copia. La partida sigue en el almacenamiento de Godot. Para comprobar una actualización en un perfil de prueba:
+
+1. Abre el juego, inicia una partida y anota la semilla. Al volver a abrirlo, comprueba que no haya otra petición WASM y que Continuar recupere la semilla.
+2. Cambia de exportación. Si solo cambia el paquete, debe reutilizarse el motor. Si cambia el WASM, comprueba que cambie su clave y se retire la anterior después de guardar la nueva.
+3. Simula una respuesta WASM dañada en la caché del motor y comprueba que vuelva a descargarla. Bloquea la red para ese archivo sin copia válida, espera el error y restablece la red antes de pulsar Reintentar. Verifica también el arranque con Cache Storage bloqueado.

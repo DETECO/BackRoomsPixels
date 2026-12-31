@@ -1,0 +1,35 @@
+"""Vincula el HTML, el precargador y los datos de una misma exportación Godot."""
+import base64
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+out = Path(sys.argv[1])
+
+
+def digest(path):
+    return base64.b64encode(hashlib.sha256(path.read_bytes()).digest()).decode()
+
+
+def replace_once(source, old, new):
+    if source.count(old) != 1:
+        raise SystemExit(f"Plantilla Godot incompatible. Revisar {old!r}")
+    return source.replace(old, new)
+
+
+hashes = {name: digest(out / name) for name in ('index.pck', 'index.wasm')}
+helper = Path(__file__).with_name('motor.js').read_text()
+helper = replace_once(helper, '__GAME_HASHES__', json.dumps(hashes))
+script = out / 'index.js'
+js = replace_once(script.read_text(), 'return fetch(file).then(function (response)',
+                  'return fetchGameFile(file).then(function (response)')
+js = replace_once(js, 'function loadFetch(', helper + '\n\tfunction loadFetch(')
+# Godot 4.7.2 deja pendiente init si se agotan los reintentos del WASM.
+end = '\n\t\t\t\t\t\t});\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t\tpreloader.setProgressFunc'
+js = replace_once(js, end, end.replace('});', '}, reject);', 1))
+script.write_text(js)
+html = out / 'index.html'
+key = digest(script)
+html.write_text(replace_once(html.read_text(), 'src="index.js"',
+                             f'src="index.js?v={key}" integrity="sha256-{key}"'))
