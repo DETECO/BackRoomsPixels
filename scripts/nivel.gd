@@ -46,6 +46,8 @@ const CLUES := {
 
 static var next_snapshot: Dictionary = {}
 var snapshot: Dictionary = {}
+const ENCOUNTER := preload("res://scripts/companero.gd")
+var companion: ENCOUNTER
 var uses_save := false
 var escaped := false
 var procedural: GENERATED
@@ -124,6 +126,14 @@ func _ready() -> void:
 		steps.procedural = procedural
 		if uses_save:
 			restore_snapshot()
+		# Las partidas anteriores y los enlaces de demostración mantienen su escena.
+		if uses_save and snapshot.get("encuentro") is Dictionary:
+			companion = ENCOUNTER.new()
+			add_child(companion)
+			companion.setup(procedural,snapshot.encuentro)
+			panel.companion = companion
+			companion.changed.connect(panel.queue_redraw)
+			companion.changed.connect(save_encounter)
 		for node in [$Panel0,$Panel1,$Luz0,$Luz1]:
 			node.hide()
 	add_dust()
@@ -271,7 +281,7 @@ func new_game() -> void:
 	var previous: int = SAVE.read().get("semilla",-1)
 	while fresh == previous:
 		fresh = rng.randi_range(1,2147483647)
-	switch_game({"semilla":fresh,"generador":GENERATED.VERSION})
+	switch_game({"semilla":fresh,"generador":GENERATED.VERSION,"encuentro":{}})
 
 func continue_saved() -> void:
 	var saved := SAVE.read()
@@ -332,11 +342,26 @@ func restore_snapshot() -> void:
 		set_gait(clampi(saved_gait,0,SPEEDS.size()-1))
 	escaped = snapshot.get("salida",false) == true
 
+func save_encounter() -> void:
+	if not moving:
+		save_game()
+		return
+	# En tránsito se reanuda en la última sala segura, con las decisiones ya tomadas.
+	var saved := SAVE.read()
+	if saved.get("semilla") == procedural.seed_value and saved.get("encuentro") is Dictionary:
+		var current := companion.snapshot()
+		for field in ["cuerpo","angulo","huellas","tramos","direccion","giro"]:
+			current[field] = saved.encuentro[field]
+		saved.encuentro = current
+		if SAVE.write(saved) != OK:
+			push_warning("No se pudo guardar el encuentro.")
+
 func save_game() -> void:
 	if not uses_save or moving:
 		return
 	var result := SAVE.write({
 		"semilla":procedural.seed_value,"generador":procedural.version,
+		"encuentro":companion.snapshot() if companion != null else null,
 		"sala":place,"posicion":camera.position,"mirada":camera.rotation,"historial":history,
 		"descubiertas":chart.visited.keys(),"caminos":chart.traversed.keys(),
 		"cordura":chart.sanity,"linterna":torch.visible,"marcha":gait,"salida":escaped,
@@ -604,6 +629,8 @@ func end_route() -> void:
 					chart.lose_sanity(20)
 				elif procedural == null and travel_target == Place.LEFT:
 					chart.lose_sanity(10)
+		if companion != null:
+			companion.arrived(procedural.direction_to(place,travel_target))
 		place = travel_target
 	moving = false
 	velocity = 0
@@ -723,6 +750,9 @@ func handle_key(code: Key) -> void:
 		return
 	if chart.expanded:
 		return
+	if companion != null and code in [KEY_1,KEY_2] and not panel.scene_sheet:
+		companion.answer(1 if code == KEY_1 else 2)
+		return
 	if code == KEY_I:
 		panel.toggle_scene_sheet()
 		return
@@ -829,6 +859,10 @@ func _process(delta: float) -> void:
 			advance_joystick(tick)
 		else:
 			stop_joystick()
+		if companion != null and not escaped:
+			companion.tick(tick,camera,target_visible,noise)
+			if companion.wake > 0 or panel.waking:
+				panel.queue_redraw()
 		chart.noise = noise
 		noise = move_toward(noise,0.0,delta*.89)
 		update_pulse(delta)

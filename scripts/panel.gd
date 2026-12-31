@@ -31,6 +31,10 @@ const NAMES := {
 	KEY_E:"Caja", KEY_I:"Acción", KEY_Q:"Equipo", KEY_TAB:"Mapa", KEY_F:"Linterna", KEY_M:"Sonido", KEY_G:"Foto", KEY_Z:"Avanzar"
 }
 
+const ENCOUNTER := preload("res://scripts/companero.gd")
+var companion: ENCOUNTER
+var waking := false
+var pressed_question := ""
 var chart: CHART
 var scene_action := Callable()
 var scene_identity := Callable()
@@ -242,7 +246,21 @@ func decision_at(point: Vector2) -> Key:
 			return codes[i]
 	return KEY_NONE
 
+func conversation() -> String:
+	if companion == null or scene_sheet or radial or chart.expanded:
+		return ""
+	return companion.question
+
+func reply_bounds(index: int) -> Rect2:
+	var width := (safe_bounds.size.x-2*MARGIN-GAP)/2
+	var y := dock_bottom()-(298 if in_travel else 244)
+	return Rect2(safe_bounds.position.x+MARGIN+index*(width+GAP),y,width,46)
+
 func button_at(point: Vector2) -> Key:
+	if not conversation().is_empty():
+		for i in 2:
+			if reply_bounds(i).has_point(point):
+				return KEY_1 if i == 0 else KEY_2
 	if not chart.expanded:
 		if menu_bounds().has_point(point):
 			return KEY_O
@@ -298,6 +316,7 @@ func _input(event: InputEvent) -> void:
 func start_pointer(id: int, point: Vector2) -> void:
 	if pointer != NO_POINTER:
 		return
+	pressed_question = conversation()
 	pointer = id
 	origin = point
 	previous_point = point
@@ -374,7 +393,7 @@ func finish_pointer(point: Vector2) -> void:
 			elif not moved and pressed == decision:
 				code = decision
 		Gesture.BUTTON:
-			if not moved and button_at(point) == pressed:
+			if not moved and button_at(point) == pressed and (pressed not in [KEY_1,KEY_2] or pressed_question == conversation()):
 				open_wheel = pressed == KEY_Q
 				code = KEY_NONE if open_wheel else pressed
 		Gesture.WHEEL:
@@ -645,6 +664,9 @@ func draw_chrome() -> void:
 func _draw() -> void:
 	if not is_instance_valid(chart) or chart.expanded:
 		return
+	waking = companion != null and companion.wake > 0 and not Ajustes.reduced_motion
+	if waking:
+		draw_rect(Rect2(Vector2.ZERO,size),Color(0,0,0,smoothstep(0,1.25,companion.wake)))
 	draw_chrome()
 	if radial:
 		draw_wheel()
@@ -677,3 +699,18 @@ func _draw() -> void:
 		for i in codes.size():
 			draw_button(codes[i],button_bounds(i))
 	draw_dock()
+	var id := conversation()
+	if companion != null and not scene_sheet and not companion.reaction.is_empty():
+		var response := reply_bounds(0).merge(reply_bounds(1))
+		themed_plate(response)
+		hud_label(response.get_center(),companion.reaction,HUD.INK[Ajustes.picture],14)
+	elif not id.is_empty():
+		var words: Array = companion.LINES[id]
+		var area := reply_bounds(0)
+		var title := Rect2(area.position-Vector2(0,34),Vector2(area.size.x*2+GAP,31))
+		themed_plate(title)
+		hud_label(title.get_center(),words[0],HUD.INK[Ajustes.picture],14)
+		for i in 2:
+			var box := reply_bounds(i)
+			themed_plate(box,focus == [KEY_1,KEY_2][i])
+			hud_label(box.get_center(),words[i+1],HUD.INK[Ajustes.picture],13)
