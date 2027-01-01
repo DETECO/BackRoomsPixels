@@ -180,3 +180,43 @@ func assist(dt: float, t: float, value: int) -> void:
 	shoulders[0].rotation.x -= .95*reach
 	shoulders[0].rotation.z -= .12*reach
 	elbows[0].rotation.x += .38*reach
+
+# La marcha sigue la distancia del recorrido. Los pies conservan el rumbo
+# mientras el torso y la cabeza se vuelven en momentos distintos.
+func stroll(dt: float, distance: float, t: float, gesture: int, slip: float) -> void:
+	var glance := smoothstep(.25,.98,t)*(1-smoothstep(1.96,2.78,t))
+	var laugh := glance*pow(sin((t-.9)*8.0),2) if gesture==2 else 0.0
+	var nod := smoothstep(.89,1.13,t)*(1-smoothstep(1.13,1.49,t)) if gesture==1 else 0.0
+	var point := smoothstep(3.09,3.67,t)*(1-smoothstep(4.66,5.38,t))
+	var check_back := smoothstep(4.35,4.99,t)*(1-smoothstep(5.15,5.80,t))
+	var talking := (t>.42 and t<2.35) or (t>3.06 and t<5.23)
+	animate(dt,distance,0,talking)
+	chest.rotation.y += .89*glance+.32*check_back+.14*point
+	head.rotation.y += 1.23*glance+.8*check_back+.22*point
+	head.rotation.x += .13*laugh+.21*nod-.13*point+.27*slip
+	chest.rotation.x += .07*laugh+.13*slip
+	chest.position.y -= .029*laugh
+	shoulders[1].rotation.x = lerpf(shoulders[1].rotation.x,-1.65,point)
+	elbows[1].rotation.x = lerpf(elbows[1].rotation.x,-.12,point)
+	shoulders[1].rotation.z += .31*point
+	shoulders[0].rotation.x -= .88*slip
+	shoulders[1].rotation.z += .72*slip
+
+func stumble(dt: float, t: float, value: int) -> void:
+	assist(dt,t,value)
+	var flinch := 1-smoothstep(3.1,3.45,t)
+	var squat := smoothstep(3.02,3.28,t)*(1-smoothstep(5.05,5.95,t))
+	var bend := 1.08*squat
+	# Acortar la altura de la cadera según la flexión de ambas rodillas.
+	position.y -= .88*(1-cos(bend))
+	chest.rotation.x += .34*squat+.24*flinch
+	chest.rotation.y += .18*flinch
+	head.rotation.x += .15*flinch
+	head.rotation.x += .23*squat-.29*smoothstep(4.42,4.9,t)*squat
+	for i in 2:
+		var side := -1 if i==0 else 1
+		hips[i].rotation.x -= bend + (.78+.47*side)*flinch
+		knees[i].rotation.x += 2*bend+(.94+.25*side)*flinch
+		shoes[i].rotation.x -= bend
+		shoulders[i].rotation.z += side*flinch*(.66+.32*side)
+		shoulders[i].rotation.x -= flinch*(1.01-.44*side)+squat*.29

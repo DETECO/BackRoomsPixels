@@ -5,8 +5,17 @@ const FONT := preload("res://ui/VT323.ttf")
 const CALLS := ["Eh… abre los ojos.", "Estoy aquí. Respira.", "Despacio… mírame."]
 const ORIGIN := Vector3(0,0,200)
 var lens := Camera3D.new()
-var hall := Node3D.new()
+const EXTRA := 4.34 # siete pasos más antes de la pérdida de apoyo
+const LENGTH := EXTRA+7.0
+const LOCATIONS := preload("res://scripts/antes.gd")
+var hall := LOCATIONS.new()
+var actor: Node3D
+var shadow: MeshInstance3D
+var glance := Vector2.ZERO
+var pointer := -1
+var last_touch := Vector2.ZERO
 var sound := AudioStreamPlayer.new()
+var tracks: Array[AudioStreamPlayer] = []
 var level
 var picture: ShaderMaterial
 var line := ""
@@ -30,76 +39,106 @@ func start(scene: Node) -> void:
 		line = CALLS[posmod(level.procedural.seed_value,CALLS.size())]
 	add_child(hall)
 	hall.position = ORIGIN
-	build_hall()
+	hall.build(level.procedural.seed_value)
+	if level.companion != null:
+		actor = Node3D.new()
+		add_child(actor)
+		# La misma figura atraviesa los dos espacios. El estado lógico y el
+		# guardado conservan la entrada de Nivel 0, incluso si se omite.
+		level.companion.body.reparent(actor,false)
+		contact_shadow()
 	lens.keep_aspect = level.camera.keep_aspect
 	lens.fov = level.camera.fov
 	add_child(lens)
 	lens.make_current()
 	sound.stream = preload("res://audio/umbral.ogg")
 	sound.bus = &"Ambiente"
-	add_child(sound)
+	# Mantener los pasos independientes del volumen de ambiente.
+	tracks.append(sound)
+	footfalls(preload("res://audio/pasos_previos.ogg"))
+	if level.companion != null:
+		footfalls(preload("res://audio/pasos_acompanante.ogg"))
 	pose(0)
-	sound.play()
+	for track in tracks:
+		add_child(track)
+		track.play()
 	last_ms = Time.get_ticks_msec()
 
-# Vestíbulo de oficinas. La cámara del jugador conserva su pose de guardado.
-func build_hall() -> void:
-	var glass := Color("94b6ca")
-	var metal := Color("26353e")
-	level.block(hall,Vector3(0,-.06,-3),Vector3(6,.12,16),Color("819097"))
-	level.block(hall,Vector3(0,3.26,-3),Vector3(6,.12,16),Color("cad4da"))
-	level.block(hall,Vector3(0,1.6,-9),Vector3(6,3.2,.1),Color("abbcc1"))
-	level.block(hall,Vector3(2.85,1.6,-3),Vector3(.1,3.2,14),Color("a1b1b5"))
-	for i in range(-3,4):
-		level.block(hall,Vector3(i*.84,.001,-3),Vector3(.018,.003,14),metal)
-	for i in range(12):
-		level.block(hall,Vector3(0,.001,2-i),Vector3(6,.003,.018),metal)
-	for i in range(5):
-		var z := 1.0-2.2*i
-		level.block(hall,Vector3(-2.8,1.6,z),Vector3(.12,3.2,2.2),glass)
-		var window: MeshInstance3D = hall.get_child(-1)
-		window.mesh.material.emission_enabled = true
-		window.mesh.material.emission = Color("779eb4")
-		level.block(hall,Vector3(-2.67,1.6,z-1.1),Vector3(.16,3.2,.1),metal)
-		level.block(hall,Vector3(2.75,1.08,z),Vector3(.15,.18,2.2),Color("245471"))
-		level.block(hall,Vector3(0,3.14,z),Vector3(.28,.05,1.52),Color.WHITE)
-		var lamp: MeshInstance3D = hall.get_child(-1)
-		lamp.mesh.material.emission_enabled = true
-		lamp.mesh.material.emission = Color("dceffd")
-	# Alféizar, juntas y travesaños para que se perciba el avance lateral.
-	level.block(hall,Vector3(-2.64,.34,-3.4),Vector3(.26,.68,11),Color("747f89"))
-	level.block(hall,Vector3(-2.60,.71,-3.4),Vector3(.32,.05,11),metal)
-	level.block(hall,Vector3(-2.69,2.51,-3.4),Vector3(.1,.056,11),metal)
-	level.block(hall,Vector3(2.77,.09,-3.4),Vector3(.1,.18,11),metal)
-	level.block(hall,Vector3(0,2.4,-8.85),Vector3(2.14,.08,.12),metal)
-	for side in [-1,1]:
-		level.block(hall,Vector3(.52*side,1.16,-8.89),Vector3(1.01,2.32,.12),metal)
-		level.block(hall,Vector3(.52*side,1.41,-8.8),Vector3(.85,1.56,.06),glass)
-		level.block(hall,Vector3(.15*side,1.08,-8.72),Vector3(.04,.46,.06),Color.WHITE)
-	for i in 4:
-		var z := -2.8-i*.82
-		level.block(hall,Vector3(2.15,.46,z),Vector3(.7,.12,.76),Color("255678"))
-		level.block(hall,Vector3(2.47,.8,z),Vector3(.11,.6,.76),Color("255678"))
-		level.block(hall,Vector3(2.15,.2,z),Vector3(.14,.4,.46),metal)
-	for z in [0,-5]:
-		var light := OmniLight3D.new()
-		light.position = Vector3(-1.55,2.14,z)
-		light.light_color = Color("d8f0ff")
-		light.omni_range = 6
-		light.light_energy = 1.65
-		hall.add_child(light)
+func footfalls(clip: AudioStream) -> void:
+	var player := AudioStreamPlayer.new()
+	player.stream = clip
+	player.bus = &"Pasos"
+	tracks.append(player)
 
-# Un paso cada .62 s. El tercero pierde apoyo, con el torso aún avanzando.
+func contact_shadow() -> void:
+	shadow = MeshInstance3D.new()
+	var disk := PlaneMesh.new()
+	disk.size = Vector2(.97,.75)
+	var shade := GradientTexture2D.new()
+	shade.width = 32
+	shade.height = 32
+	shade.fill = GradientTexture2D.FILL_RADIAL
+	shade.fill_from = Vector2(.5,.5)
+	shade.fill_to = Vector2(1,.5)
+	shade.gradient = Gradient.new()
+	shade.gradient.colors = PackedColorArray([Color(0,0,0,.62),Color(0,0,0,0)])
+	var ink := StandardMaterial3D.new()
+	ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_texture = shade
+	disk.material = ink
+	shadow.mesh = disk
+	add_child(shadow)
+
+# Caminata guiada. La mirada vuelve suavemente al incidente.
 func approach(t: float) -> void:
-	var phase := (t-.25)*PI/.62
+	var phase := (time-.25)*PI/.62
 	var weight := 1.0-smoothstep(1.45,1.85,t)
 	var slip := smoothstep(1.48,1.86,t)
 	var drop := pow(clampf((t-1.74)/.76,0,1),2)
 	var sway := sin(phase)*weight
 	var x := .12+.033*sway-.16*slip+.08*drop
 	var y := 1.56-.018*cos(2*phase)*weight-.14*slip-1.29*drop
-	lens.position = ORIGIN+Vector3(x,y,1.7-1.17*t+.23*slip)
-	lens.rotation = Vector3(-.115-.008*sway-.17*slip-.56*drop,.013*sway+.069*slip-.10*drop,.009*sway+.052*slip-.19*drop)
+	var look := smoothstep(.02,.53,time)*(1-smoothstep(5.13,5.82,time))
+	var turn := 0.0
+	if level.companion != null:
+		turn = -.19-.19*smoothstep(.22,.98,time)*(1-smoothstep(2.45,3.52,time))
+		turn += .16*smoothstep(3.38,4.15,time)*(1-smoothstep(4.94,5.78,time))
+	lens.position = ORIGIN+Vector3(x,y,1.7-1.17*time+.23*slip)
+	lens.rotation = Vector3(-.118-.008*sway-.09*slip-.45*drop,turn+.013*sway-.05*slip,.009*sway+.052*slip-.19*drop)
+	lens.rotation += Vector3(glance.y,glance.x,0)*look
+
+func distance_walked(at: float) -> float:
+	# Se queda un poco atrás al hablar y se adelanta al señalar.
+	return 1.13*at-.32*smoothstep(.38,2.28,at)+.91*smoothstep(2.7,5.49,at)
+
+func companion_pose(t: float, dt: float) -> void:
+	var npc = level.companion
+	if npc == null:
+		return
+	if hall.visible:
+		var step := distance_walked(time)
+		var slip := smoothstep(1.48,2.22,t)
+		var sink := pow(clampf((t-1.55)/.86,0,1),2)
+		var side := .91+.17*sin(time*1.35)-.19*slip
+		var z := -.36-step+.42*slip
+		if Ajustes.reduced_motion:
+			z = .08-step*.28
+		actor.position = ORIGIN+Vector3(side,-1.85*sink,z)
+		var glance_back := smoothstep(.12,.74,time)*(1-smoothstep(2.18,2.85,time))
+		actor.rotation.y = -PI+.38*glance_back+2.81*slip
+		actor.rotation.z = -.15*slip
+		var travel := (step-distance_walked(time-dt))*(.28 if Ajustes.reduced_motion else 1.0)
+		npc.body.stroll(dt,travel,time,hall.gesture,slip)
+	else:
+		var fall := clampf((t-2.5)/.64,0,1)
+		actor.position = npc.position+Vector3(-.14*(1-fall),1.66-1.26*fall-.40*fall*fall,.4*(1-fall))
+		actor.rotation.y = -.33*(1-smoothstep(3.3,6.96,t))
+		actor.rotation.z = -.15*(1-smoothstep(3.07,3.36,t))
+		npc.body.stumble(dt,t,level.procedural.seed_value)
+	shadow.position = Vector3(actor.position.x,.012,actor.position.z)
+	shadow.visible = t<1.69 or (t>2.5 and t<6.99)
+	shadow.transparency = 1-smoothstep(2.68,3.18,t)+smoothstep(6.1,6.96,t) if t>2.5 else smoothstep(1.49,1.69,t)
 
 func land(t: float, wake: float) -> void:
 	# La caída conserva inclinación y velocidad al atravesar el plano.
@@ -111,14 +150,15 @@ func land(t: float, wake: float) -> void:
 	var rise := .23*smoothstep(4.77,5.61,t)+.77*smoothstep(5.46,7,t)
 	var offset := Vector3(-.07+.16*f,.94-1.58*f-.61*f*f,.32*pow(1-f,2))
 	offset.y += .087*recoil+.021*breath
-	var pitch := -.84+.79*smoothstep(2.5,3.27,t)-.085*recoil+.24*smoothstep(4.6,5.54,t)
-	var yaw := -.03-.14*roll-.045*smoothstep(4.75,5.51,t)
+	var pitch := -.44+.39*smoothstep(2.52,3.21,t)-.085*recoil+.24*smoothstep(4.6,5.54,t)
+	var yaw := -.24+.07*roll-.045*smoothstep(4.75,5.51,t)
 	lens.position = level.camera.position+offset*(1-rise)
 	lens.rotation = level.camera.rotation+Vector3(pitch+.012*breath,yaw,-.14-.11*roll-.036*recoil)*(1-wake)
 
-func pose(t: float) -> void:
-	var dt := maxf(0,t-time)
-	time = t
+func pose(elapsed: float) -> void:
+	var dt := maxf(0,elapsed-time)
+	time = elapsed
+	var t := time-EXTRA
 	var reduced := Ajustes.reduced_motion
 	var wake := smoothstep(4.85,7,t)
 	var rift := smoothstep(1.49,2.28,t)*(1-smoothstep(2.51,3.08,t))
@@ -126,20 +166,22 @@ func pose(t: float) -> void:
 	picture.set_shader_parameter("rift",0.0 if reduced else rift)
 	picture.set_shader_parameter("defocus",0.0 if reduced else maxf(blur,rift*.54))
 	hall.visible = t < 2.5
+	if hall.visible:
+		hall.incident(time)
+	companion_pose(t,dt)
 	if reduced:
 		lens.transform = level.camera.transform
 		if hall.visible:
 			lens.position = ORIGIN+Vector3(.12,1.56,1.7)
+			lens.rotation = Vector3(-.12,-.16,0)
 	elif hall.visible:
 		approach(t)
 	else:
 		land(t,wake)
 	# Ocultar el cambio de espacio aun si se pierde un cuadro al cruzar.
-	dark = smoothstep(2.25,2.45,t)*(1-smoothstep(2.55,2.84,t))
-	var blink := 0.0 if reduced else .32*smoothstep(5.08,5.25,t)*(1-smoothstep(5.25,5.53,t))
-	dark = maxf(dark,smoothstep(3.21,3.47,t)*(1-smoothstep(4.5,6.05,t))+blink)
-	if level.companion != null and t >= 2.5:
-		level.companion.body.assist(dt,t,level.procedural.seed_value)
+	dark = smoothstep(2.33,2.47,t)*(1-smoothstep(2.53,2.69,t))
+	var blink := 0.0 if reduced else .18*smoothstep(5.08,5.25,t)*(1-smoothstep(5.25,5.53,t))
+	dark = maxf(dark,smoothstep(3.21,3.47,t)*(1-smoothstep(4.5,5.83,t))+blink)
 	for i in ambient.size():
 		ambient[i].volume_db = ambient_db[i]+linear_to_db(maxf(.0001,smoothstep(4.55,6.85,t)))
 		ambient[i].stream_paused = paused or t < 4.5
@@ -154,7 +196,7 @@ func _process(delta: float) -> void:
 	var step := delta if not Engine.get_write_movie_path().is_empty() else (now-last_ms)*.001
 	pose(time+step)
 	last_ms = now
-	if time >= 7:
+	if time >= LENGTH:
 		finish()
 
 func finish() -> void:
@@ -163,12 +205,17 @@ func finish() -> void:
 	hide()
 	set_process(false)
 	set_process_input(false)
-	sound.stop()
+	for track in tracks:
+		track.stop()
 	level.camera.make_current()
 	picture.set_shader_parameter("rift",0.0)
 	picture.set_shader_parameter("defocus",0.0)
 	if level.companion != null:
-		level.companion.body.animate(0,0,0,false)
+		var body = level.companion.body
+		body.reparent(level.companion,false)
+		body.motion = 0
+		body.stride = 0
+		body.animate(0,0,0,false)
 	for i in ambient.size():
 		ambient[i].volume_db = ambient_db[i]
 		ambient[i].stream_paused = false
@@ -178,7 +225,8 @@ func finish() -> void:
 func toggle_pause() -> void:
 	paused = not paused
 	last_ms = Time.get_ticks_msec()
-	sound.stream_paused = paused
+	for track in tracks:
+		track.stream_paused = paused
 	pose(time)
 
 func _notification(what: int) -> void:
@@ -197,19 +245,44 @@ func _input(event: InputEvent) -> void:
 			finish()
 		elif event.keycode in [KEY_P,KEY_ESCAPE]:
 			toggle_pause()
-	elif (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT):
+	elif event is InputEventScreenDrag and event.index == pointer:
+		look_at_scene(event.position)
+	elif event is InputEventMouseMotion and pointer == -2:
+		look_at_scene(event.position)
+	elif event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
+		var id: int = event.index if event is InputEventScreenTouch else -2
+		if not event.pressed:
+			if pointer == id:
+				pointer = -1
+			return
 		if button_area(true).has_point(event.position):
 			finish()
 		elif button_area(false).has_point(event.position):
 			toggle_pause()
+		elif pointer == -1:
+			pointer = id
+			last_touch = event.position
+
+func look_at_scene(point: Vector2) -> void:
+	if not paused and not Ajustes.reduced_motion and time < EXTRA+1.48:
+		glance = (glance-(point-last_touch)*.005).clamp(Vector2(-.19,-.13),Vector2(.18,.10))
+	last_touch = point
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0,0,0,maxf(.55 if paused else 0,dark)))
-	var opacity := smoothstep(5.18,5.45,time)*(1-smoothstep(6.7,6.98,time))
+	var t := time-EXTRA
+	var caption := line
+	var opacity := smoothstep(5.18,5.45,t)*(1-smoothstep(6.7,6.98,t))
+	if time < 2.88:
+		caption = hall.phrases[0]
+		opacity = smoothstep(.24,.46,time)*(1-smoothstep(2.52,2.8,time))
+	elif time < 5.8:
+		caption = hall.phrases[1]
+		opacity = smoothstep(2.92,3.14,time)*(1-smoothstep(5.32,5.63,time))
 	if opacity > 0 and not line.is_empty():
 		var y := button_area(true).position.y-56
 		draw_rect(Rect2(0,y,size.x,40),Color(0,0,0,.65*opacity))
-		draw_string(FONT,Vector2(0,y+26),line,HORIZONTAL_ALIGNMENT_CENTER,size.x,23,Color(Color("fff1cd"),opacity))
+		draw_string(FONT,Vector2(0,y+26),caption,HORIZONTAL_ALIGNMENT_CENTER,size.x,21,Color(Color("fff1cd"),opacity))
 	for skip in [false,true]:
 		var box := button_area(skip)
 		var title := "Omitir" if skip else ("Reanudar" if paused else "Pausa")
