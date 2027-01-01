@@ -28,6 +28,18 @@ js = replace_once(js, 'function loadFetch(', helper + '\n\tfunction loadFetch(')
 # Godot 4.7.2 deja pendiente init si se agotan los reintentos del WASM.
 end = '\n\t\t\t\t\t\t});\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t\tpreloader.setProgressFunc'
 js = replace_once(js, end, end.replace('});', '}, reject);', 1))
+# WebKit da GL_INVALID_OPERATION al copiar el framebuffer auxiliar de
+# Emscripten al canvas. Presentar directamente al terminar el callback RAF.
+js = replace_once(js, 'var GodotDisplayScreen=', r"""
+const brpWebKit = /AppleWebKit/.test(navigator.userAgent) &&
+    (!/(Chrome|Chromium|Android)\//.test(navigator.userAgent) || /iPhone|iPad|iPod/.test(navigator.userAgent));
+var GodotDisplayScreen=""")
+js = replace_once(js, 'var contextHandle=GL.createContext(canvas,contextAttributes)',
+                  'if(brpWebKit)contextAttributes.renderViaOffscreenBackBuffer=false;'
+                  'var contextHandle=GL.createContext(canvas,contextAttributes)')
+# El juego ya se renderiza a 360 px. Evitar superficies de salida 3x en móvil.
+js = replace_once(js, 'GodotDisplayScreen.hidpi=!!p_hidpi',
+                  'GodotDisplayScreen.hidpi=!!p_hidpi&&!(brpWebKit&&window.matchMedia("(pointer: coarse)").matches)')
 script.write_text(js)
 html = out / 'index.html'
 key = digest(script)
