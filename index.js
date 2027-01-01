@@ -138,7 +138,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	// Insertado en el precargador de Godot durante la exportación Web.
 async function fetchGameFile(file) {
-    const hashes = {"index.pck": "I82E+QwZecUdP7O9O/ow/dUt+F+Y8w72VLbT1pIwpGg=", "index.wasm": "/HRnnjuX92h4lH/NT74SaMv6YYgYKi4zu8P13Jv6V9A="};
+    const hashes = {"index.pck": "1HWj3G++SlHa5QczP9o2yvcjZ5jm6xFjWOlu81tWh6U=", "index.wasm": "/HRnnjuX92h4lH/NT74SaMv6YYgYKi4zu8P13Jv6V9A="};
     if (!Object.prototype.hasOwnProperty.call(hashes, file)) return fetch(file);
     const hash = hashes[file];
     const url = new URL(file, document.baseURI);
