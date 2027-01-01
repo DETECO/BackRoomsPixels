@@ -2,6 +2,7 @@ shader_type canvas_item;
 
 uniform sampler2D frame : hint_screen_texture, filter_linear;
 uniform int style = 1;
+uniform float rift = 0.;
 
 float grain(vec2 cell) {
 	return fract(sin(dot(cell,vec2(12.9898,78.233))) * 43758.5453);
@@ -9,6 +10,16 @@ float grain(vec2 cell) {
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
+	if (rift > 0.) {
+		vec2 d = uv - .5;
+		if (style == 0) {
+			uv.x += rift * .052 * (grain(vec2(floor(uv.y * 28.),floor(TIME * 10.))) - .5);
+		} else if (style == 1) {
+			uv.x += rift * .022 * sin(uv.y * 15. + TIME * 5.);
+		} else {
+			uv -= d * dot(d,d) * rift * .28;
+		}
+	}
 	if (style == 2) {
 		COLOR = vec4(texture(frame,uv).rgb,1.);
 	} else {

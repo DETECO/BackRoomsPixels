@@ -44,6 +44,9 @@ const CLUES := {
 @onready var camera: Camera3D = $Camara
 @onready var torch: SpotLight3D = $Camara/Linterna
 
+const INTRO := preload("res://scripts/umbral.gd")
+var intro: INTRO
+var play_intro := false
 static var next_snapshot: Dictionary = {}
 var snapshot: Dictionary = {}
 const ENCOUNTER := preload("res://scripts/companero.gd")
@@ -94,6 +97,7 @@ var alarm := 0.0
 func _enter_tree() -> void:
 	if not next_snapshot.is_empty():
 		snapshot = next_snapshot
+		play_intro = snapshot.erase("inicio_nuevo")
 		next_snapshot = {}
 		uses_save = true
 		procedural = GENERATED.new(snapshot["semilla"],snapshot["generador"])
@@ -133,6 +137,8 @@ func _ready() -> void:
 			companion = ENCOUNTER.new()
 			add_child(companion)
 			companion.setup(procedural,snapshot.encuentro)
+			if play_intro:
+				companion.wake = 0
 			panel.companion = companion
 			companion.changed.connect(panel.queue_redraw)
 			companion.changed.connect(save_game)
@@ -178,7 +184,15 @@ func _ready() -> void:
 	pulse_player.stream = heartbeat()
 	add_child(pulse_player)
 	open_menu()
-	if uses_save:
+	if play_intro:
+		menu.resume_game()
+		intro = INTRO.new()
+		add_child(intro)
+		intro.finished.connect(func():
+			intro = null
+			resume())
+		intro.start(self)
+	elif uses_save:
 		resume()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
@@ -289,10 +303,12 @@ func new_game() -> void:
 func continue_saved() -> void:
 	var saved := SAVE.read()
 	if not saved.is_empty():
-		switch_game(saved)
+		switch_game(saved,false)
 
-func switch_game(saved: Dictionary) -> void:
-	next_snapshot = saved
+func switch_game(saved: Dictionary, fresh := true) -> void:
+	next_snapshot = saved.duplicate()
+	if fresh:
+		next_snapshot.inicio_nuevo = true
 	get_tree().reload_current_scene()
 
 func restore_snapshot() -> void:
@@ -846,7 +862,7 @@ func advance_joystick(delta: float, axis := panel.stick.axis()) -> void:
 			update_location()
 
 func handle_key(code: Key) -> void:
-	if menu.visible:
+	if intro != null or menu.visible:
 		return
 	if code == KEY_TAB:
 		toggle_map()
@@ -955,6 +971,8 @@ func handle_key(code: Key) -> void:
 			refresh()
 
 func _process(delta: float) -> void:
+	if intro != null:
+		return
 	if not menu.visible and not chart.expanded:
 		if not joystick_active or procedural == null:
 			manual_look = maxf(0,manual_look-delta)
