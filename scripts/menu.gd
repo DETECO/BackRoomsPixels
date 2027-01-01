@@ -1,5 +1,6 @@
 extends Control
 
+signal first_gesture
 signal new_requested
 signal code_requested(start: Dictionary)
 const CODE := preload("res://scripts/codigo_partida.gd")
@@ -32,6 +33,16 @@ var confirm_new := ConfirmationDialog.new()
 var status := Label.new()
 var saved := Button.new()
 var enter := Button.new()
+var fresh := Button.new()
+var credits := AcceptDialog.new()
+var footer := HBoxContainer.new()
+var brand := TextureRect.new()
+var monitor := TextureRect.new()
+var desk := TextureRect.new()
+var crt := ShaderMaterial.new()
+var in_session := false
+var entry_title := "Mapa original"
+var system_quiet := false
 var adjust := Button.new()
 var swap_hand := CheckButton.new()
 var enable_audio := CheckButton.new()
@@ -51,6 +62,19 @@ func _ready() -> void:
 	texture.fill_to = Vector2(.5,1)
 	backdrop.texture = texture
 	add_child(backdrop)
+	for visual in [brand,monitor,desk]:
+		visual.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(visual)
+	brand.texture = preload("res://ui/marca.webp")
+	monitor.texture = preload("res://ui/monitor.webp")
+	desk.texture = preload("res://ui/mesa.webp")
+	crt.shader = preload("res://ui/monitor.gdshader")
+	monitor.material = crt
+	if OS.has_feature("web"):
+		system_quiet = str(JavaScriptBridge.eval("String(window.matchMedia('(prefers-reduced-motion: reduce)').matches)")) == "true"
+	home.item_rect_changed.connect(layout_crt)
+	home.visibility_changed.connect(update_margins)
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(margins)
 	var content := VBoxContainer.new()
@@ -59,7 +83,7 @@ func _ready() -> void:
 	content.add_child(home)
 	content.add_child(settings)
 	content.add_child(code_page)
-	home.add_theme_constant_override("separation",10)
+	home.add_theme_constant_override("separation",7)
 	settings.add_theme_constant_override("separation",8)
 	theme = create_theme()
 	build_home()
@@ -69,31 +93,57 @@ func _ready() -> void:
 	update_margins()
 	show_home(false)
 
+func _input(event: InputEvent) -> void:
+	if visible and event.is_pressed() and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey):
+		first_gesture.emit()
+		set_process_input(false)
+
 func set_safe_bounds(bounds: Rect2) -> void:
 	viewport_bounds = bounds
 	update_margins()
 
 func update_margins() -> void:
 	var bounds := viewport_bounds if viewport_bounds.has_area() else Rect2(Vector2.ZERO,size)
-	margins.add_theme_constant_override("margin_left",roundi(bounds.position.x)+24)
-	margins.add_theme_constant_override("margin_right",roundi(maxf(0,size.x-bounds.end.x))+24)
+	margins.add_theme_constant_override("margin_left",roundi(bounds.position.x)+(54 if home.visible else 24))
+	margins.add_theme_constant_override("margin_right",roundi(maxf(0,size.x-bounds.end.x))+(54 if home.visible else 24))
 	margins.add_theme_constant_override("margin_top",roundi(bounds.position.y)+20)
 	margins.add_theme_constant_override("margin_bottom",roundi(maxf(0,size.y-bounds.end.y))+26)
 	sound_scroll.custom_minimum_size.y = clampf(bounds.size.y-225,235,432)
 
+	layout_crt()
+
+func layout_crt() -> void:
+	var bounds := viewport_bounds if viewport_bounds.has_area() else Rect2(Vector2.ZERO,size)
+	var available := home.global_position.y-bounds.position.y
+	var width := minf(bounds.size.x,available*.89)
+	var left := bounds.get_center().x-width*.5
+	var top := bounds.position.y+maxf(0,(available-width*1.12)*.58)
+	for visual in [brand,monitor,desk]:
+		visual.visible = home.visible and width > 0
+		if visual.visible:
+			visual.position = Vector2(left,top).round()
+			visual.size = Vector2(width,width*visual.texture.get_height()/488.).round()
+			top = visual.position.y+visual.size.y
+	if home.visible:
+		crt.set_shader_parameter("quiet",system_quiet or Ajustes.reduced_motion)
+
+func style_key(key: Button, small := false) -> void:
+	key.add_theme_font_override("font",PIXEL_FONT)
+	key.add_theme_font_size_override("font_size",20 if small else 25)
+	key.custom_minimum_size.y = 44
+	key.add_theme_stylebox_override("normal",box(Color.TRANSPARENT,Color.TRANSPARENT) if small else box(Color("15170ff5"),Color("68674c")))
+	var focus := box(Color("1b230f"),Color("d4f48a"),2)
+	focus.shadow_color = Color("bded5438")
+	focus.shadow_size = 6
+	for state in ["focus","hover"]:
+		key.add_theme_stylebox_override(state,focus)
+		key.add_theme_color_override("font_"+state+"_color",Color("e4ffab"))
+
 func build_home() -> void:
-	var title := Label.new()
-	title.text = "BackRoomsPixels"
-	title.add_theme_font_override("font",PIXEL_FONT)
-	title.add_theme_font_size_override("font_size",43)
-	title.add_theme_color_override("font_color",AMBER)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	home.add_child(title)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.hide()
 	home.add_child(status)
-	saved.text = "Continuar partida guardada"
-	saved.custom_minimum_size.y = 48
+	saved.text = "Continuar"
 	saved.pressed.connect(saved_requested.emit)
 	saved.hide()
 	home.add_child(saved)
@@ -104,19 +154,29 @@ func build_home() -> void:
 	confirm_new.confirmed.connect(begin_confirmed)
 	confirm_new.canceled.connect(func(): pending_start = {})
 	add_child(confirm_new)
-	var fresh := button("Nueva partida",request_new)
+	fresh.text = "Nueva partida"
+	fresh.pressed.connect(request_new)
 	home.add_child(fresh)
-	home.add_child(button("Introducir código",show_codes))
-	share.custom_minimum_size.y = 46
-	share.pressed.connect(copy_code)
-	home.add_child(share)
-	enter.custom_minimum_size.y = 54
-	enter.pressed.connect(play_requested.emit)
-	home.add_child(enter)
+	var code_key := button("Introducir código",show_codes)
+	home.add_child(code_key)
 	adjust.text = "Ajustes"
-	adjust.custom_minimum_size.y = 48
 	adjust.pressed.connect(show_settings)
 	home.add_child(adjust)
+	share.pressed.connect(copy_code)
+	home.add_child(share)
+	for key in [saved,fresh,code_key,adjust,share]:
+		style_key(key)
+	share.add_theme_font_size_override("font_size",20)
+	home.add_child(footer)
+	enter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enter.pressed.connect(play_requested.emit)
+	footer.add_child(enter)
+	credits.title = "BackRoomsPixels"
+	credits.dialog_text = "Diseño · Iván Vivanco\nProgramación · Codex\nDirección · Dot Peppa"
+	add_child(credits)
+	var info := button("Créditos",func(): credits.popup_centered())
+	style_key(info,true)
+	footer.add_child(info)
 
 func request_new(start := {}) -> void:
 	pending_start = start
@@ -155,6 +215,11 @@ func build_codes() -> void:
 	code_page.add_child(button("Volver",back))
 
 func show_codes() -> void:
+	if not in_session and not str(share.get_meta("code","")).is_empty():
+		if share.get_parent() != code_page:
+			share.reparent(code_page,false)
+			code_page.move_child(share,1)
+		share.show()
 	home.hide()
 	code_page.show()
 	field.clear()
@@ -303,15 +368,28 @@ func button(text: String, action: Callable) -> Button:
 	return control
 
 func show_home(in_progress: bool) -> void:
-	texture.gradient.set_color(0,Color(.045,.036,.021,.12))
-	texture.gradient.set_color(1,Color(.034,.027,.016,.98))
-	enter.text = "Continuar" if in_progress else "Entrar al Nivel 0"
+	texture.gradient.set_color(0,Color("11130d"))
+	texture.gradient.set_color(1,Color("090a06"))
+	in_session = in_progress
+	enter.text = "Continuar" if in_progress else entry_title
+	var parent: Control = home if in_progress else footer
+	if enter.get_parent() != parent:
+		enter.reparent(parent,false)
+	parent.move_child(enter,1 if in_progress else 0)
+	style_key(enter,not in_progress)
+	share.visible = in_progress and not str(share.get_meta("code","")).is_empty()
+	if share.get_parent() != home and in_progress:
+		share.reparent(home,false)
+		home.move_child(share,footer.get_index())
+
 	settings.hide()
 	code_page.hide()
 	home.show()
 	show()
 	Input.emulate_mouse_from_touch = true
-	enter.grab_focus.call_deferred()
+	layout_crt()
+	var primary := enter if in_progress else (saved if saved.visible else fresh)
+	primary.grab_focus.call_deferred()
 
 func show_settings() -> void:
 	home.hide()
@@ -339,7 +417,7 @@ func show_settings_section(sound: bool) -> void:
 
 func back() -> void:
 	Ajustes.save()
-	show_home(enter.text == "Continuar")
+	show_home(in_session)
 
 func resume_game() -> void:
 	hide()

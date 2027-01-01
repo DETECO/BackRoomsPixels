@@ -31,5 +31,12 @@ js = replace_once(js, end, end.replace('});', '}, reject);', 1))
 script.write_text(js)
 html = out / 'index.html'
 key = digest(script)
-html.write_text(replace_once(html.read_text(), 'src="index.js"',
+# El CRT debe aparecer incluso antes de solicitar el motor.
+shell = html.read_text()
+root = Path(__file__).resolve().parent.parent
+for name in ("marca", "mesa", "senal"):
+    folder = "web/crt" if name == "senal" else "ui"
+    data = (root / folder / (name + ".webp")).read_bytes()
+    shell = shell.replace("@" + name + "@", "data:image/webp;base64," + base64.b64encode(data).decode())
+html.write_text(replace_once(shell, 'src="index.js"',
                              f'src="index.js?v={key}" integrity="sha256-{key}"'))

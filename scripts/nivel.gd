@@ -151,7 +151,6 @@ func _ready() -> void:
 	hum.stream = sound(60,true)
 	hum.bus = &"Ambiente"
 	hum.volume_db = -29
-	hum.play()
 	gallery_hum.stream = hum.stream
 	gallery_hum.bus = &"Ambiente"
 	gallery_hum.position = Vector3(12.5,2.45,-9)
@@ -159,8 +158,11 @@ func _ready() -> void:
 	gallery_hum.volume_db = -18
 	gallery_hum.max_distance = 10.0
 	add_child(gallery_hum)
-	if procedural == null:
-		gallery_hum.play()
+	# Las escenas restauradas siguen a una acción explícita del menú.
+	if uses_save:
+		start_ambience()
+	else:
+		menu.first_gesture.connect(start_ambience,CONNECT_ONE_SHOT)
 	add_child(chart)
 	panel.chart = chart
 	panel.scene_action = scene_action
@@ -170,6 +172,8 @@ func _ready() -> void:
 	panel.look_dragged.connect(look)
 	refresh()
 	add_child(menu)
+	if procedural != null and not uses_save:
+		menu.entry_title = "Semilla del enlace"
 	menu.play_requested.connect(resume)
 	menu.new_requested.connect(new_game)
 	menu.code_requested.connect(switch_game)
@@ -194,6 +198,12 @@ func _ready() -> void:
 		intro.start(self)
 	elif uses_save:
 		resume()
+
+func start_ambience() -> void:
+	$AmbienteSonoro.play()
+	hum.play()
+	if procedural == null:
+		gallery_hum.play()
 
 func block(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
 	var part := MeshInstance3D.new()

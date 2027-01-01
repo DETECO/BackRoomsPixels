@@ -40,65 +40,55 @@
       text-align: center;
     }
     #arranque {
-      grid-template-rows: 1fr auto;
-      align-items: center;
-      isolation: isolate;
-      background: #0d0b08;
-      transition: opacity 180ms ease;
+      display: flex;
+      flex-direction: column;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+        max(12px,env(safe-area-inset-bottom)) env(safe-area-inset-left);
+      background: radial-gradient(ellipse at center,#191a10,#080906 80%);
+      color: #e0fca8;
+      font-family: ui-monospace, monospace;
+      transition: opacity 160ms ease;
     }
     #arranque.listo { opacity: 0; pointer-events: none; }
-    .pasillo {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-      z-index: -1;
-      background: radial-gradient(ellipse at 51% 42%, #74623c 0, #211a10 48%, #0d0b08 79%);
+    .contenido { width: min(100%, 51vh, 448px); margin: auto; }
+    .marca { font-size: 0; margin: 0; aspect-ratio: 488/143; background: url("@marca@") center/cover; }
+    .tv { --crt: url("@senal@"); position: relative; aspect-ratio: 488/381; background: var(--crt) center/cover; }
+    .tubo { position: absolute; inset: 13% 13% 33%; overflow: hidden; border-radius: 10%;
+      mask-image: radial-gradient(ellipse,#000 53%,transparent 74%); }
+    .tubo::before { content: ""; position: absolute; inset: 0;
+      background: var(--crt) 50% 28.26% / 135.135% 185.185%;
+      animation: enfoque 5s ease-in-out infinite alternate; }
+    .tv::after { content: ""; position: absolute; inset: 12% 12% 17%; border-radius: 9%;
+      background: linear-gradient(transparent 42%,#e5ffb51c 49%,#ffffff30 50%,transparent 51%) 0 0/100% 210%;
+      animation: barrido 3s linear infinite; }
+    @keyframes enfoque {
+      from { transform: scale(1.016); filter: brightness(.69) blur(1.2px); }
+      to { transform: scale(1.09); filter: brightness(1.12); }
     }
-    .pasillo::before, .pasillo::after, .pared, .luz { position: absolute; inset: 0; content: ""; }
-    .pared.izquierda {
-      clip-path: polygon(0 0, 44% 39%, 44% 54%, 0 100%);
-      background: linear-gradient(107deg, #1b160d, #5a4727 55%, #272014);
+    @keyframes barrido { from { background-position-y: 100%; } to { background-position-y: 0%; } }
+    #fase { margin: 0; padding-top: 12%; background: url("@mesa@") top center/100% auto no-repeat;
+      font-size: clamp(16px,4.5vw,21px); text-shadow: 0 0 8px #b5f65066; }
+    progress { display: block; width: 73%; height: 22px; margin: 14px auto 0;
+      appearance: none; -webkit-appearance: none; border: 1px solid #d7f899; padding: 4px;
+      border-radius: 2px; background: #111609; box-shadow: 0 0 12px #c5ef8333; }
+    progress::-webkit-progress-bar { background: #323622; }
+    progress::-webkit-progress-value { background: #dbff9d; }
+    progress::-moz-progress-bar { background: #dbff9d; }
+    progress:indeterminate { border-style: dashed; }
+    .barra { position: relative; }
+    .barra::after { content: ""; position: absolute; inset: 4px calc(13.5% + 4px); pointer-events: none;
+      background: repeating-linear-gradient(90deg,transparent 0 calc(6.25% - 3px),#111609 calc(6.25% - 3px) 6.25%); }
+    .creditos { display: grid; gap: 3px; margin: 16px 0 2vh; padding: 0; color: #e5e1d2;
+      font-size: clamp(12px,1.6vh,15px); list-style: none; }
+    #error { color: #eeeada; padding: 12px; }
+    #titulo-error { font-size: 18px; }
+    #arranque:has(#error:not([hidden])) .tv { display: none; }
+    @media (max-height: 540px) {
+      .contenido { width: min(100%,44vh); }
+      .creditos { grid-auto-flow: column; gap: 14px; }
     }
-    .pared.derecha {
-      clip-path: polygon(100% 0, 56% 39%, 56% 54%, 100% 100%);
-      background: linear-gradient(248deg, #16120d, #49371e 55%, #22190e);
-    }
-    .pasillo::before {
-      clip-path: polygon(0 100%, 44% 54%, 56% 54%, 100% 100%);
-      background: linear-gradient(#4d3e25, #15110c 81%);
-    }
-    .pasillo::after {
-      background: radial-gradient(ellipse at 50% 48%, transparent 10%, #0908079c 81%),
-        repeating-linear-gradient(0deg, transparent 0 3px, #12100d40 3px 4px);
-    }
-    .luz {
-      inset: 36.5% 46.5% auto;
-      height: 3px;
-      background: #d5c38e;
-      box-shadow: 0 2px 13px 4px #ad915775;
-    }
-    .contenido { width: min(100%, 332px); margin-top: 17vh; }
-    h1 { margin: 0 0 12px; font-size: 1.25rem; }
-    .marca {
-      color: #faf1da;
-      font: 600 clamp(1.1rem, 5vw, 1.45rem)/1.25 ui-monospace, monospace;
-      letter-spacing: .055em;
-      text-shadow: 0 2px 5px #000;
-    }
-    #fase { margin: 12px 0 8px; color: #e5d8b8; font-size: .88rem; }
-    progress { width: min(100%, 212px); height: 7px; accent-color: #dfb86a; }
-    .creditos {
-      display: grid;
-      gap: .22rem;
-      margin: 0 0 5px;
-      padding: 0;
-      color: #e5d9bf;
-      font-size: .78rem;
-      list-style: none;
-    }
-    @media (min-width: 560px) { .creditos { grid-auto-flow: column; gap: 1.5rem; } }
     @media (prefers-reduced-motion: reduce) {
-      progress:indeterminate { appearance: none; border: 1px solid #806a45; }
+      .tubo::before, .tv::after { display: none; }
     }
     #mensaje { margin: 0 0 16px; }
     details { margin-block: 16px; }
@@ -125,14 +115,12 @@
   </canvas>
 
   <main id="arranque">
-    <div class="pasillo" aria-hidden="true">
-      <span class="pared izquierda"></span><span class="pared derecha"></span><span class="luz"></span>
-    </div>
     <div class="contenido">
       <h1 class="marca">BackRoomsPixels</h1>
+      <div class="tv" aria-hidden="true"><div class="tubo"></div></div>
       <div id="carga">
-        <p id="fase" role="status">Cargando el Nivel 0…</p>
-        <progress id="progreso" aria-label="Descarga del juego"></progress>
+        <p id="fase" role="status">Cargando…</p>
+        <div class="barra"><progress id="progreso" aria-label="Descarga del juego"></progress></div>
       </div>
       <section id="error" aria-labelledby="titulo-error" hidden>
         <h1 id="titulo-error" role="alert" tabindex="-1">No se pudo iniciar el juego</h1>
@@ -177,9 +165,8 @@
       if (total > 0) {
         progress.max = total;
         progress.value = current;
-        if (current >= total && !progress.hidden) {
-          progress.hidden = true;
-          phase.textContent = 'Iniciando el Nivel 0…';
+        if (current >= total) {
+          phase.textContent = 'Iniciando…';
         }
       } else {
         progress.removeAttribute('value');
