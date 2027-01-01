@@ -3,6 +3,7 @@ shader_type canvas_item;
 uniform sampler2D frame : hint_screen_texture, filter_linear;
 uniform int style = 1;
 uniform float rift = 0.;
+uniform float defocus = 0.;
 
 float grain(vec2 cell) {
 	return fract(sin(dot(cell,vec2(12.9898,78.233))) * 43758.5453);
@@ -13,9 +14,11 @@ void fragment() {
 	if (rift > 0.) {
 		vec2 d = uv - .5;
 		if (style == 0) {
-			uv.x += rift * .052 * (grain(vec2(floor(uv.y * 28.),floor(TIME * 10.))) - .5);
+			float tear = 1. - smoothstep(.0,.048,abs(uv.y - (.12 + .72*rift)));
+			uv.x += rift * (.026*tear + .009*(grain(vec2(floor(uv.y * 36.),floor(TIME * 9.))) - .5));
 		} else if (style == 1) {
-			uv.x += rift * .022 * sin(uv.y * 15. + TIME * 5.);
+			uv -= d * rift * .065;
+			uv.x += rift * .011 * sin(uv.y * 11. - rift * 6.);
 		} else {
 			uv -= d * dot(d,d) * rift * .28;
 		}
@@ -28,7 +31,7 @@ void fragment() {
 		bool vintage = style == 0;
 		vec2 raster = vintage ? vec2(210.,350.) : 1./SCREEN_PIXEL_SIZE;
 		uv = (floor(uv*raster)+.5)/raster;
-		float split = vintage ? .005 : .0014;
+		float split = (vintage ? .005 : .0014) + rift * .003;
 		vec3 rgb = vec3(
 			texture(frame,uv + vec2(split,0.)).r,
 			texture(frame,uv).g,
@@ -50,5 +53,14 @@ void fragment() {
 			rgb += (grit-.5)*.012;
 		}
 		COLOR = vec4(clamp(rgb*vignette,0.,1.),1.);
+	}
+	// Solo durante el quiebre y al abrir los ojos.
+	if (defocus > 0.) {
+		vec2 radius = SCREEN_PIXEL_SIZE * vec2(2.7, 3.6) * defocus;
+		vec3 soft = texture(frame,uv+radius).rgb + texture(frame,uv-radius).rgb;
+		radius.x *= -1.;
+		soft += texture(frame,uv+radius).rgb + texture(frame,uv-radius).rgb;
+		float edge = smoothstep(.14,.53,length(SCREEN_UV-.5));
+		COLOR.rgb = mix(COLOR.rgb,soft*.25,.73*defocus) * (1.-.55*edge*defocus);
 	}
 }

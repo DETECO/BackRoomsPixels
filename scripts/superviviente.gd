@@ -167,3 +167,16 @@ func animate(dt: float, distance: float, turn: float, talking: bool, inspecting 
 		shoulders[i].rotation.z = side*.132
 		shoulders[i].rotation.x = .14+z*1.35+.14*motion
 		elbows[i].rotation.x = -.33-.55*motion-(.42*speaking if i == 0 else .08)
+
+# Solo pose visual. Los pies y el objetivo de navegación no cambian.
+func assist(dt: float, t: float, value: int) -> void:
+	var cue := 4.79+.08*posmod(value,3)
+	var lean := smoothstep(3.34,4.62,t)*(1-smoothstep(5.58,6.94,t))
+	var reach := smoothstep(cue,cue+.56,t)*(1-smoothstep(5.89,6.81,t))
+	var nod := smoothstep(cue+.24,cue+.45,t)*(1-smoothstep(cue+.45,cue+.81,t))
+	animate(dt,0,-.23*lean,t >= 5.22)
+	chest.rotation.x += .27*lean
+	head.rotation.x += .21*lean+.086*nod
+	shoulders[0].rotation.x -= .95*reach
+	shoulders[0].rotation.z -= .12*reach
+	elbows[0].rotation.x += .38*reach
